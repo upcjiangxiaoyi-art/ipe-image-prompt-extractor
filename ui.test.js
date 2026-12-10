@@ -638,6 +638,8 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
         d.querySelector('#iped-bind-pick').click();
         const ov52 = d.getElementById('ipe-zoom-overlay');
         check(!!ov52 && ov52.querySelectorAll('.ipe-bind-item').length === 2 && ov52.querySelector('.ipe-zoom-ta').style.display === 'none', '抽屉里点「＋ 点名条目」：弹层列出两条');
+        const lamp52 = [...ov52.querySelectorAll('.ipe-bind-item .ipe-bind-lamp')];
+        check(lamp52.length === 2 && lamp52.every(l => l.getAttribute('data-on') === '1' && l.textContent === '开' && /border-radius/.test(l.getAttribute('style')) && /63, ?164, ?87|#3fa457/i.test(l.getAttribute('style')) && l.children.length === 2), '2.52.1 弹层里的开关状态是一盏带框的小灯（框 + 点 + 一个字），样式写在元素自己身上，不靠样式表');
         w.ui.ipeZoomClose();
         check(requests === 0, '第三页的操作一次副 AI 请求都不发');
         console.log('通过 ' + count + ' 项');

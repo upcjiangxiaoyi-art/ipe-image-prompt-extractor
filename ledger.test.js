@@ -4685,6 +4685,10 @@ await (async () => {
     const ov = d.getElementById("ipe-zoom-overlay");
     ok(ov && /点名条目 · 「甲」/.test(ov.querySelector(".ipe-zoom-title").textContent) && ov.querySelectorAll(".ipe-bind-item").length === 6 && /点了 1 \/ 共 6/.test(ov.querySelector(".ipe-zoom-count").textContent), "「＋ 点名条目」：弹层列出这套预设的全部条目，已点名的勾着",
         ov && ov.querySelector(".ipe-zoom-count").textContent);
+    const lamps = Array.from(ov.querySelectorAll(".ipe-bind-item")).map(r => { const l = r.querySelector(".ipe-bind-lamp"); return l ? l.getAttribute("data-on") + l.textContent + l.getAttribute("aria-label") : "?"; });
+    eq(lamps.join(), ["0关现在关着", "0关现在关着", "1开现在开着", "1开现在开着", "0关现在关着", "1开现在开着"].join(), "2.52.1 弹层里每条右边是一盏小灯（绿点「开」/ 空圈「关」），不再是一行小灰字；读屏照样念「现在开着 / 现在关着」");
+    ok(!/现在开着|现在关着/.test(ov.querySelector(".ipe-bind-picklist").textContent) && /绿点「开」、空圈「关」/.test(ov.textContent), "弹层里不再一条条写「现在开着」，顶上那句说明讲了小灯怎么看");
+    ok(d.querySelector("#ipe-bind-list .ipe-bind-row .ipe-bind-lamp").getAttribute("data-on") === "1", "第三页列表里那条也是同一盏小灯");
     tick(ov.querySelector('.ipe-bind-item input[data-id="nsfw"]')); tick(ov.querySelector('.ipe-bind-item input[data-id="u1"]'));
     ov.querySelector(".ipe-zoom-close").click();
     eq(JSON.stringify(map()["char:yuan.png"].entries["甲"]), JSON.stringify({ nsfw: { e: false, n: "辅助提示" } }), "弹层里勾上一条、放掉一条：新点名的记它现在的开关，放掉的不再管");

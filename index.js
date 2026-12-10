@@ -4,7 +4,7 @@
  */
 
 const EXT_NAME = "image-prompt-extractor";
-var IPE_VERSION = "2.52.0";
+var IPE_VERSION = "2.52.1";
 /* 内置生图包裹（2.14.0）：默认模板、新建模板的初值、挂账剥标签的兜底，都认这一个。
    之前是 image###…###；老聊天里已经注入过的 image### 楼仍按 IPE_LEGACY_IMAGE_TEMPLATE 剥，不留脏正文。 */
 var IPE_DEFAULT_IMAGE_TEMPLATE = "<draw>{Description}</draw>";
@@ -7772,6 +7772,21 @@ function ipeBindArrange() {
     });
     ipeBindRefreshUI();
 }
+/* 2.52.1 「开着 / 关着」的小灯：一个小框，里面一颗点 + 一个字。开 = 绿框、实心绿点；关 = 灰框、空心圈。
+   原来是一行小灰字「现在开着 / 现在关着」，几十条排下来得一条条读；换成颜色 + 形状，扫一眼就分得出。
+   故意不做成开关的样子：它只是告诉你现在什么样，点它不会去拨条目。样式全内联，不靠样式表（酒馆有时拿着旧的）。 */
+function ipeBindLamp(d, on) {
+    var c = on ? "#3fa457" : "rgba(128,128,128,.9)";
+    var s = d.createElement("span"); s.className = "ipe-bind-lamp"; s.setAttribute("data-on", on ? "1" : "0");
+    s.setAttribute("role", "img"); s.setAttribute("aria-label", on ? "现在开着" : "现在关着"); s.title = on ? "现在开着" : "现在关着";
+    s.style.cssText = "flex:0 0 auto;display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 9px 0 7px;box-sizing:border-box;border-radius:999px;white-space:nowrap;"
+        + "font-size:12px;line-height:1;font-weight:600;text-shadow:none;color:" + c + ";border:1.5px solid " + (on ? "#3fa457" : "rgba(128,128,128,.5)") + ";background:" + (on ? "rgba(63,164,87,.16)" : "transparent");
+    var dot = d.createElement("span");
+    dot.style.cssText = "display:block;flex:0 0 auto;width:9px;height:9px;box-sizing:border-box;border-radius:50%;" + (on ? "background:#3fa457" : "border:1.5px solid rgba(128,128,128,.8)");
+    var tx = d.createElement("span"); tx.textContent = on ? "开" : "关";
+    s.appendChild(dot); s.appendChild(tx);
+    return s;
+}
 function ipeBindRowBtn(d, panel, cls, text) {
     var x = d.createElement(panel ? "button" : "input"); x.type = "button";
     if (panel) { x.className = "ipe-btn " + cls; x.textContent = text; } else { x.className = "menu_button " + cls; x.value = text; }
@@ -7835,8 +7850,7 @@ function ipeBindRefreshUI() {
             c.style.cssText = "flex:0 0 auto;width:20px;height:20px;margin:0";
             var tx = d.createElement("span"); tx.style.cssText = "flex:1 1 auto;min-width:0;overflow-wrap:anywhere;text-align:left" + (r.live ? "" : ";opacity:.6");
             tx.textContent = r.name + (r.live ? "" : "（这套预设里没有了）");
-            var tag = d.createElement("span"); tag.className = "ipe-bind-state"; tag.style.cssText = "flex:0 0 auto;font-size:12px;opacity:.75;white-space:nowrap";
-            tag.textContent = r.on ? "开" : "关";
+            var tag = ipeBindLamp(d, r.on);
             lab.appendChild(c); lab.appendChild(tx); lab.appendChild(tag);
             var x = ipeBindRowBtn(d, panel, "ipe-bind-x", "不管了");
             x.setAttribute("data-id", r.id); x.setAttribute("data-name", r.name); x.setAttribute("data-preset", st.ok ? st.preset : "");
@@ -7884,7 +7898,7 @@ function ipeBindPickerOpen() {
     find.style.cssText = "flex:1 1 120px;min-width:0;font-size:16px;padding:6px 10px;border-radius:8px;border:1px solid rgba(128,128,128,.4);background:transparent;color:inherit;font-family:inherit;box-sizing:border-box";   // 16px：iPhone 上点进去不会放大页面
     bar.appendChild(find);
     var tip = d.createElement("div"); tip.style.cssText = "margin:8px 12px 0;font-size:12px;opacity:.7;flex:0 0 auto;line-height:1.5";
-    tip.textContent = "勾上的 = 跟着这张卡。记的是它现在的开 / 关；以后在酒馆里再拨它，这张卡跟着记。";
+    tip.textContent = "左边勾上 = 这条跟着这张卡。右边的小灯是它现在在酒馆里的样子：绿点「开」、空圈「关」。记的就是这个样子；以后在酒馆里再拨它，这张卡跟着记。";
     var list = d.createElement("div"); list.className = "ipe-bind-picklist";
     list.style.cssText = "flex:1 1 auto;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;margin:8px 12px 12px;font-size:14px;line-height:1.5";
     big.parentNode.insertBefore(bar, big); big.parentNode.insertBefore(tip, big); big.parentNode.insertBefore(list, big);
@@ -7895,7 +7909,7 @@ function ipeBindPickerOpen() {
         var c = d.createElement("input"); c.type = "checkbox"; c.setAttribute("data-id", it.id); c.checked = !!sel[it.id];
         c.style.cssText = "flex:0 0 auto;width:20px;height:20px;margin:1px 0 0";
         var tx = d.createElement("span"); tx.style.cssText = "flex:1 1 auto;min-width:0;overflow-wrap:anywhere"; tx.textContent = it.name || it.id;
-        var tag = d.createElement("span"); tag.style.cssText = "flex:0 0 auto;font-size:12px;opacity:.65;white-space:nowrap"; tag.textContent = it.on ? "现在开着" : "现在关着";
+        var tag = ipeBindLamp(d, it.on);
         lab.appendChild(c); lab.appendChild(tx); lab.appendChild(tag); list.appendChild(lab);
         rows.push({ id: it.id, name: String(it.name || "").toLowerCase(), el: lab });
     });
