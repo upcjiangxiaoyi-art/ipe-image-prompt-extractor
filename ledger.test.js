@@ -4831,6 +4831,53 @@ await (async () => {
         ok(fp2.all() === "110011" && JSON.stringify(m["char:yuan.png"].entries["甲"]) === '{"main":1,"nsfw":1,"u1":0,"u2":0,"u3":1,"chatHistory":1}', "老数据升级：点过名的「文风·白描」照旧关上；别的条目不动，按眼前的样子补记成整张单子；预设里没有了的清掉", fp2.all() + " " + JSON.stringify(m["char:yuan.png"].entries["甲"]));
     }
 
+    // 2.54.0 「这张卡」总览里多一行「预设」带小锁：第三页那颗开关的另一个入口，在生图 / 挂账页就能锁
+    {
+        const b = boot(4); const bd = b.w.document, BE = n => b.w.eval(n);
+        const fp3 = fakePresets(b.tavern, PRESETS, "甲");
+        await until(() => BE("ipeBindEpoch") >= 1); await BE("ipeBindQueue");
+        BE("ipeSetActiveTab")("image"); BE("ipeCardOverviewRefresh")();
+        const bst = b.tavern.extensionSettings[b.F("EXT_NAME")];
+        const bmap = () => JSON.parse(bst.presetBindJson || "{}");
+        const row = () => bd.querySelector('#ipe-card-ov [data-ov="preset"]');
+        const cell = c => row().querySelector(c).textContent;
+        const ovTitle = () => bd.querySelector("#ipe-card-ov-title").textContent;
+        const kinds = Array.from(bd.querySelectorAll("#ipe-card-ov .ipe-card-row")).map(r => r.getAttribute("data-ov")).join();
+        ok(kinds === "anchor,tpl,common,rule,lrule,preset,note,order" && cell(".ipe-card-k") === "预设" && cell(".ipe-card-v") === "甲" && cell(".ipe-card-lock") === "🔓 没锁" && !row().querySelector("select"),
+            "总览里五把锁下面多一行「预设」：写着酒馆现在用的是哪套，右边一把小锁（没锁）", kinds + " / " + cell(".ipe-card-v") + " / " + cell(".ipe-card-lock"));
+        // 「五样全锁」不碰预设：锁了预设，进卡会替你换酒馆的预设，得自己点头
+        bd.querySelector("#ipe-card-lock-all").click();
+        ok(ovTitle().indexOf("5/5") >= 0 && !bst.presetBindJson && cell(".ipe-card-lock") === "🔓 没锁", "「把现在这五样全锁」：五样锁好，预设那把没被带上", ovTitle() + " / " + bst.presetBindJson);
+        // 点预设那把小锁 = 第三页那颗开关
+        row().querySelector(".ipe-card-lock").click();
+        ok(bmap()["char:yuan.png"] && bmap()["char:yuan.png"].on === true && bmap()["char:yuan.png"].preset === "甲" && JSON.stringify(bmap()["char:yuan.png"].entries["甲"]) === A0 && fp3.all() === "111011" && fp3.pm.selects.length === 0,
+            "点预设那行的小锁：现在的预设 + 整张开关单子锁到这张卡，酒馆没被动", bst.presetBindJson);
+        ok(cell(".ipe-card-lock") === "🔒 已锁" && row().querySelector(".ipe-card-lock").classList.contains("ipe-card-locked") && /进这张卡自动换成它/.test(cell(".ipe-card-tip")) && bd.querySelector("#ipe-bind-on").checked === true && ovTitle().indexOf("5/5") >= 0,
+            "小锁变成「已锁」，下面一行小字说明；第三页那颗开关跟着开了；标题还是数那五样", cell(".ipe-card-lock") + " / " + ovTitle());
+        ok(/预设锁上了/.test(imgStatus(b.w)) && /自动换成「甲」/.test(imgStatus(b.w)) && bd.querySelector("#ipe-bind-status").textContent === imgStatus(b.w), "眼前这页的状态行说一声（第三页的状态行也是同一句）", imgStatus(b.w));
+        // 在酒馆里换预设：这行跟着变，还是锁着（自动记）
+        await fp3.userSelect("乙");
+        ok(cell(".ipe-card-v") === "乙" && cell(".ipe-card-lock") === "🔒 已锁" && bmap()["char:yuan.png"].preset === "乙", "锁着的卡上在酒馆里换成「乙」：这行跟着写「乙」，锁也跟着记成「乙」", cell(".ipe-card-v"));
+        // 锁的那套在酒馆里没了（这里直接让酒馆停在另一套上，不发事件）：小锁变「改锁」，点一下锁成现在这套
+        fp3.silent("甲"); BE("ipeCardOverviewRefresh")();
+        ok(cell(".ipe-card-v") === "甲" && cell(".ipe-card-lock") === "🔒 改锁" && /锁的是「乙」/.test(cell(".ipe-card-tip")) && !row().querySelector(".ipe-card-lock").classList.contains("ipe-card-locked"), "这张卡锁的预设跟酒馆现在用的对不上：小锁写「改锁」，小字说锁的是哪套", cell(".ipe-card-lock") + " / " + cell(".ipe-card-tip"));
+        row().querySelector(".ipe-card-lock").click();
+        ok(bmap()["char:yuan.png"].on === true && bmap()["char:yuan.png"].preset === "甲" && cell(".ipe-card-lock") === "🔒 已锁", "点「改锁」：锁成酒馆现在用的这套");
+        // 第三页那颗开关关掉：这行的小锁跟着开
+        const sw = bd.querySelector("#ipe-bind-on"); sw.checked = false; sw.dispatchEvent(new b.w.Event("change", { bubbles: true }));
+        ok(cell(".ipe-card-lock") === "🔓 没锁" && cell(".ipe-card-tip") === "", "在第三页关掉开关：总览这行的小锁跟着变回「没锁」");
+        row().querySelector(".ipe-card-lock").click(); row().querySelector(".ipe-card-lock").click();
+        ok(bmap()["char:yuan.png"].on === false && /预设解锁了/.test(imgStatus(b.w)) && bd.querySelector("#ipe-bind-on").checked === false, "小锁锁上再点一下：解锁，第三页的开关跟着关", imgStatus(b.w));
+        // 点左边的「预设」两个字：跳到第三页
+        row().querySelector(".ipe-card-k").click();
+        ok(bst.activeTab === "bind" && bd.querySelector("#ipe-section-bind").style.display !== "none", "点「预设」两个字：跳到第三页（去勾条目）");
+        // 连的不是聊天补全：锁不了，说清楚
+        BE("ipeSetActiveTab")("image");
+        b.tavern.mainApi = "textgenerationwebui"; BE("ipeCardOverviewRefresh")();
+        ok(cell(".ipe-card-v") === "现在连的不是聊天补全" && row().querySelector(".ipe-card-lock").disabled === true && /聊天补全/.test(row().querySelector(".ipe-card-lock").title), "连的不是聊天补全：这行说明白，小锁点不了");
+        b.tavern.mainApi = "openai";
+    }
+
     // 老酒馆（没有换预设的口子）：开关打不开，说清楚，别的功能照常
     {
         const b = boot(4);
@@ -4841,6 +4888,9 @@ await (async () => {
             b.w.document.querySelector("#ipe-bind-status").textContent);
         await b.tavern.eventSource.emit("CHAT_CHANGED"); await b.w.eval("ipeBindQueue");
         ok(true, "老酒馆上换聊天不报错");
+        b.w.eval("ipeCardOverviewRefresh")();
+        const prow = b.w.document.querySelector('#ipe-card-ov [data-ov="preset"]');
+        ok(prow.querySelector(".ipe-card-v").textContent === "这个酒馆版本用不了" && prow.querySelector(".ipe-card-lock").disabled === true, "老酒馆：总览里「预设」那行写着用不了，小锁点不了");
     }
 })();
 

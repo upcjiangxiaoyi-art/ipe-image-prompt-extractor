@@ -614,6 +614,10 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
         for (const prefix of ['ipe', 'iped']) {
             check(!!host52[prefix] && ['on', 'card', 'preset', 'sum', 'pick', 'status', 'all', 'adopt'].every(k => host52[prefix].querySelector('#' + prefix + '-bind-' + k)), prefix + ' 第三页控件齐全，都在第三页里');
         }
+        const ovp54 = d.querySelector('#ipe-card-ov [data-ov="preset"]');
+        check(!!ovp54 && ovp54.previousElementSibling.getAttribute('data-ov') === 'lrule' && ovp54.nextElementSibling.getAttribute('data-ov') === 'note' && ovp54.querySelector('button.ipe-card-k').textContent === '预设'
+            && !!ovp54.querySelector('button.ipe-card-v') && !!ovp54.querySelector('button.ipe-card-lock') && !!ovp54.querySelector('.ipe-card-tip') && !d.querySelector('#iped-card-ov') && /单独锁，不算在五样里/.test(d.querySelector('#ipe-section-card .ipe-hint').textContent),
+            '2.54.0 小面板「这张卡」里，挂账规则下面多一行「预设」：名字、现在用的预设、小锁、一行小字；用的是总览原来那套行样式；下面的说明讲了它单独锁');
         w.ui.ipeSetActiveTab('bind');
         check(host52.ipe.style.display !== 'none' && host52.iped.style.display !== 'none' && panel.querySelector('#ipe-section-ledger').style.display === 'none' && drawer.querySelector('[data-ipe-tab="image"]').style.display === 'none'
             && drawer.querySelector('[data-ipe-tab="ledger"]').style.display === 'none' && panel.getAttribute('data-ipe-page') === 'bind' && css52.includes('html #ipe-panel#ipe-panel[data-ipe-page="bind"] :is(#ipe-guide, #ipe-section-card) { display: none !important; }'), '切到第三页：两处入口都只露出预设绑卡；小面板上新手引导和「这张卡」总览在这页收起来');

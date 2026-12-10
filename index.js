@@ -4,7 +4,7 @@
  */
 
 const EXT_NAME = "image-prompt-extractor";
-var IPE_VERSION = "2.53.0";
+var IPE_VERSION = "2.54.0";
 /* 内置生图包裹（2.14.0）：默认模板、新建模板的初值、挂账剥标签的兜底，都认这一个。
    之前是 image###…###；老聊天里已经注入过的 image### 楼仍按 IPE_LEGACY_IMAGE_TEMPLATE 剥，不留脏正文。 */
 var IPE_DEFAULT_IMAGE_TEMPLATE = "<draw>{Description}</draw>";
@@ -5241,11 +5241,13 @@ function ipeGachaPickerOpen(kind) {
    它们散在两页六个地方，开一张新卡要挨个翻过去设。面板最上面这张小卡把六样摆在一起：
    一眼看到这张卡现在用的是哪套、锁没锁；点名字跳到它在的地方；小锁点一下锁 / 解；一颗按钮把五样全锁上。
    它只是个遥控器：锁、解锁、跳转都调各自原来的函数，自己不存任何东西。
+   2.54.0 多一行「预设」：酒馆的聊天补全预设（连同条目开关）锁不锁到这张卡——就是第三页那颗开关，在这儿也能点。
+   它不算在「五样」里：「全锁」不碰它（锁了预设，进这张卡会替你换酒馆的预设，这事得自己点头）。
    2.48.0 中间那格换成下拉，直接在这儿换（以前得点过去再换）。换的时候是替你拨了一下原来那个下拉，
    走的是原来那一套（先核卡、存设置、刷新各处），所以跟在原地换一模一样。
    刷新很勤（锁、换卡、改设置都会刷）：下拉里的选项没变就不重写，选中的没变就不动，正在点开的那个不碰。
    ============================================================ */
-var IPE_CARD_OV_JUMP = { anchor: "ipe-anchor-slot", tpl: "ipe-template-slot", common: "ipe-template-common", rule: "ipe-rule-slot", lrule: "ipe-ledger-prompt-slot", note: "ipe-ledger-note-slot", order: "ipe-card-order" };
+var IPE_CARD_OV_JUMP = { anchor: "ipe-anchor-slot", tpl: "ipe-template-slot", common: "ipe-template-common", rule: "ipe-rule-slot", lrule: "ipe-ledger-prompt-slot", note: "ipe-ledger-note-slot", order: "ipe-card-order", preset: "ipe-bind-on" };
 /* 五样能锁的各自的状态：现在用的那套、锁的那套、是不是临时换了 */
 function ipeCardOvState(kind) {
     if (kind === "anchor") {
@@ -5281,6 +5283,7 @@ function ipeCardOverviewRefresh() {
         try { ipeCardOvFill("note", rn, ni ? ni.id : "", !ni); } catch(eN) {}
         put(rn.__ipe.tip, ni && !String(ni.value || "").trim() ? "这套里面是空的，发了等于没发" : "");
     }
+    try { ipeBindOvRefresh(); } catch(eB) {}   // 2.54.0 「预设」那行
     var ro = (ipeCardOvRow(root, "order") || { __ipe: {} }).__ipe.v;
     if (ro) {
         var o = ""; try { o = ipeCardOrderGet().trim(); } catch(e3) {}
@@ -5382,6 +5385,7 @@ function ipeJumpToEl(el) {
     return true;
 }
 function ipeCardOvToggleLock(kind) {
+    if (kind === "preset") { ipeBindOvToggle(); return; }
     var s = ipeCardOvState(kind);
     if (kind === "anchor") { if (s.locked) ipeAnchorUnlock(); else ipeAnchorLockCurrent(); }
     else if (s.locked && !s.temp) ipeCardUnlock(kind);
@@ -7708,6 +7712,49 @@ function ipeBindDiag() {
         + "｜酒馆现在：" + (st.ok ? "「" + st.preset + "」" + st.list.length + " 条" : st.why);
 }
 
+/* ---- 「这张卡」总览里的那行「预设」（2.54.0）：第三页那颗开关的另一个入口 ---- */
+/* 总览刷新很勤：这儿只问酒馆现在用的是哪套预设，不去翻条目 */
+function ipeBindOvState() {
+    var key = ipeAnchorCardKey(), h = ipeBindST();
+    if (!h) return { ok: false, key: key, short: "这个酒馆版本用不了", why: "这个酒馆版本没给扩展开「换预设」的口子，预设锁用不了。把酒馆更新到新一点的版本再试" };
+    var api = ""; try { api = String(h.c.mainApi || ""); } catch(e) {}
+    if (api && api !== "openai") return { ok: false, key: key, short: "现在连的不是聊天补全", why: "现在连的不是「聊天补全」。预设锁只管聊天补全的预设" };
+    var preset = ""; try { preset = String(h.pm.getSelectedPresetName() || ""); } catch(e2) {}
+    var conf = ipeBindOnConf(key);
+    return { ok: true, key: key, preset: preset, locked: !!conf, temp: !!(conf && conf.preset !== preset), lockedName: conf ? conf.preset : "" };
+}
+function ipeBindOvRefresh() {
+    var root = q("#ipe-card-ov"), row = root ? ipeCardOvRow(root, "preset") : null;
+    if (!row) return;
+    function put(el, t) { if (el && el.__ipeTxt !== t) { if (el.textContent !== t) el.textContent = t; el.__ipeTxt = t; } }
+    var s = ipeBindOvState(), b = row.__ipe.lock;
+    put(row.__ipe.v, s.ok ? (s.preset || "（没名字的预设）") : s.short);
+    put(row.__ipe.tip, !s.ok || !s.locked ? ""
+        : s.temp ? "这张卡锁的是「" + s.lockedName + "」，酒馆里找不到它了（改名或者删了）"
+        : "进这张卡自动换成它，条目开关一起摆回去");
+    if (b) {
+        put(b, !s.ok ? "🔓 没锁" : s.temp ? "🔒 改锁" : (s.locked ? "🔒 已锁" : "🔓 没锁"));
+        b.classList.toggle("ipe-card-locked", !!(s.ok && s.locked && !s.temp));
+        b.disabled = !s.key || !s.ok;
+        b.title = !s.key ? "先打开一张角色卡的聊天" : !s.ok ? s.why : (s.temp ? "锁成酒馆现在用的这套" : (s.locked ? "点一下解锁" : "点一下：酒馆现在这套预设、连同每条的开关，锁到这张卡"));
+    }
+}
+/* 点那行的小锁：跟第三页那颗开关是同一回事 */
+function ipeBindOvToggle() {
+    var s = ipeBindOvState(), label = ipeAnchorCardLabel() || "这张卡", msg, color = "#6ec577";
+    if (!s.key) { msg = "先打开一张角色卡的聊天，再锁"; color = "#d4726a"; }
+    else {
+        var r = ipeBindSetOn(!(s.locked && !s.temp));
+        if (!r.ok) { msg = r.why; color = "#d4a55a"; }
+        else if (r.on) msg = "🔒 「" + label + "」的预设锁上了：以后进这张卡自动换成「" + r.preset + "」，" + r.n + " 条条目的开关照现在这样摆回去。要改哪条，去「预设」页点「☑ 条目开关」";
+        else msg = "🔓 「" + label + "」的预设解锁了：这张卡不再跟。再锁时，按那时候酒馆的样子重新记";
+    }
+    ipeBindSay(msg, color);
+    try { (cfg().activeTab === "ledger" ? ipeLedgerStatus : setStatus)(msg, color); } catch(e) {}
+    ipeBindRefreshUI();
+    return true;
+}
+
 /* ---- 页面 ---- */
 var IPE_BIND_HINT = "酒馆的预设和里面每条的开关本来是全局一份，换卡不会跟着换。在这儿绑上，就跟着卡走：\n"
     + "· 打开开关 = 把现在用的预设、连同每一条现在开着还是关着，记到这张卡上。以后进这张卡，自动换成它的预设，开关照着摆回去\n"
@@ -7810,6 +7857,7 @@ function ipeBindRowBtn(d, panel, cls, text) {
     return x;
 }
 function ipeBindRefreshUI() {
+    try { ipeBindOvRefresh(); } catch(eOv) {}   // 2.54.0 「这张卡」总览里那行「预设」跟着变
     var has = false; ["ipe", "iped"].forEach(function(p){ if (q("#" + p + "-bind-on")) has = true; });
     if (!has) return;
     var d = ipeRootDocument(), key = ipeAnchorCardKey(), map = ipeBindMap(), conf = key ? map[key] : null, st = ipeBindRead();
@@ -9838,18 +9886,19 @@ function createPanel() {
     h += '<div class="ipe-section collapsed" id="ipe-section-card">'
        + '<button type="button" class="ipe-section-header" aria-expanded="false"><span id="ipe-card-ov-title">这张卡</span><span class="ipe-collapse-icon" aria-hidden="true">▾</span></button>'
        + '<div class="ipe-section-body"><div id="ipe-card-ov" class="ipe-card-ov">'
-       + [["anchor", "锚点", 1], ["tpl", "画风", 1], ["common", "公共块", 1], ["rule", "提取规则", 1], ["lrule", "挂账规则", 1], ["note", "本卡要点", 0], ["order", "长期指令", 0]].map(function(r){
-             /* 2.48.0 中间那格能直接下拉换（长期指令是一段字，没得选，照旧点了跳过去）；左边的名字点了跳到它在的地方改内容 */
-             var pick = r[0] !== "order";
+       + [["anchor", "锚点", 1], ["tpl", "画风", 1], ["common", "公共块", 1], ["rule", "提取规则", 1], ["lrule", "挂账规则", 1], ["preset", "预设", 1], ["note", "本卡要点", 0], ["order", "长期指令", 0]].map(function(r){
+             /* 2.48.0 中间那格能直接下拉换（长期指令是一段字，没得选，照旧点了跳过去）；左边的名字点了跳到它在的地方改内容。
+                2.54.0 「预设」那行：酒馆的聊天补全预设，中间写着现在用的是哪套（换预设还在酒馆里换），点了跳到第三页 */
+             var pick = r[0] !== "order" && r[0] !== "preset";
              return '<div class="ipe-card-row" data-ov="' + r[0] + '"><button type="button" class="ipe-card-k" title="点一下跳到它在的地方">' + r[1] + '</button>'
                   + (pick ? '<select class="ipe-card-sel" id="ipe-card-sel-' + r[0] + '" aria-label="' + r[1] + '"></select>'
                           : '<button type="button" class="ipe-card-v" title="点一下跳到它在的地方"></button>')
                   + (r[2] ? '<button type="button" class="ipe-card-lock"></button>' : '')
-                  + (pick ? '<div class="ipe-card-tip"></div>' : '') + '</div>';
+                  + (pick || r[0] === "preset" ? '<div class="ipe-card-tip"></div>' : '') + '</div>';
          }).join("")
        + '</div>'
        + '<div class="ipe-preview-actions"><button id="ipe-card-lock-all" class="ipe-btn ipe-btn-primary" type="button">🔒 把现在这五样全锁到这张卡</button></div>'
-       + '<div class="ipe-hint">中间的下拉直接换；点左边的「画风」这些字，跳到它在的地方改内容；小锁点一下锁上、再点解开。锁了的，以后换到这张卡自动切回来；锁着的卡上从下拉换一套是临时换。</div>'
+       + '<div class="ipe-hint">中间的下拉直接换；点左边的「画风」这些字，跳到它在的地方改内容；小锁点一下锁上、再点解开。锁了的，以后换到这张卡自动切回来；锁着的卡上从下拉换一套是临时换。「预设」那行锁的是酒馆的聊天补全预设、连同每条条目的开关（就是第三页那颗「预设和条目跟着这张卡」），单独锁，不算在五样里；点「预设」两个字去第三页勾条目。</div>'
        + '</div></div>';
 
     h += secHTML("api-config","API 配置", true,
