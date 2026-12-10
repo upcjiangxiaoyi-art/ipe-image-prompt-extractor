@@ -844,6 +844,14 @@
     font-size: 13px;
 }
 
+/* 2.52.0 第三页 */
+.ipe-tab > .ipe-tab-fallback { display: none !important; }   /* 这份样式表到了，字由下面的 ::before 画 */
+#ipe-panel .ipe-tab[data-ipe-tabbtn="bind"]::before,
+#ipe-drawer .ipe-tab[data-ipe-tabbtn="bind"]::before {
+    content: "预设";
+    font-size: 13px;
+}
+
 
 /* ---------- 内容卡与滚动 ---------- */
 
@@ -1767,7 +1775,7 @@ html body.ipe-skin-mist:not(#_) #ipe-drawer {
 }
 html #ipe-drawer > .inline-drawer { background: radial-gradient(ellipse at 100% 15%,rgba(65,160,184,.16),transparent 52%),linear-gradient(155deg,#102d46,#081d30 65%,#051321) !important; }
 html body.ipe-skin-mist:not(#_) #ipe-drawer > .inline-drawer { background: radial-gradient(ellipse at 0 0,rgba(125,193,229,.35),transparent 52%),linear-gradient(155deg,#d9ecf7,#f0f6f5 48%,#fcf8ed 74%,#f5e7c3) !important; }
-html #ipe-panel #ipe-section-ledger { border: 0 !important; background: transparent !important; box-shadow: none !important; overflow: visible !important; }
+html #ipe-panel :is(#ipe-section-ledger, #ipe-section-bind) { border: 0 !important; background: transparent !important; box-shadow: none !important; overflow: visible !important; }
 
 
 html #ipe-panel .ipe-ledger-desk,
@@ -2499,6 +2507,7 @@ html #ipe-panel#ipe-panel .ipe-tab.ipe-tab-on {
 }
 html #ipe-panel#ipe-panel .ipe-tab.ipe-tab-on[data-ipe-tabbtn="image"]::before { content: var(--dg-bullet) " 生图"; }
 html #ipe-panel#ipe-panel .ipe-tab.ipe-tab-on[data-ipe-tabbtn="ledger"]::before { content: var(--dg-bullet) " 挂账"; }
+html #ipe-panel#ipe-panel .ipe-tab.ipe-tab-on[data-ipe-tabbtn="bind"]::before { content: var(--dg-bullet) " 预设"; }
 
 /* ---- 分区卡片：粗描边、一道厚度；主色副色相间 ---- */
 html #ipe-panel#ipe-panel .ipe-sections {
@@ -2556,10 +2565,12 @@ html #ipe-panel#ipe-panel .ipe-hint,
 html #ipe-panel#ipe-panel [style*="color:#888"] { color: var(--dg-faint) !important; }
 
 /* 挂账页那个大分区本来就没有壳，照旧 */
-html #ipe-panel#ipe-panel #ipe-section-ledger { border: 0 !important; background: transparent !important; box-shadow: none !important; margin: 4px 0 !important; }
-html #ipe-panel#ipe-panel #ipe-section-ledger > .ipe-section-header { padding: 6px 4px 10px !important; }
-html #ipe-panel#ipe-panel #ipe-section-ledger > .ipe-section-header > span:first-child::before { content: none; }
-html #ipe-panel#ipe-panel #ipe-section-ledger > .ipe-section-body { padding: 0 !important; border: 0 !important; }
+html #ipe-panel#ipe-panel :is(#ipe-section-ledger, #ipe-section-bind) { border: 0 !important; background: transparent !important; box-shadow: none !important; margin: 4px 0 !important; }
+/* 2.52.0 第三页只放预设绑卡：新手引导、「这张卡」总览（管的是锚点 / 画风的锁）在这页收起来 */
+html #ipe-panel#ipe-panel[data-ipe-page="bind"] :is(#ipe-guide, #ipe-section-card) { display: none !important; }
+html #ipe-panel#ipe-panel :is(#ipe-section-ledger, #ipe-section-bind) > .ipe-section-header { padding: 6px 4px 10px !important; }
+html #ipe-panel#ipe-panel :is(#ipe-section-ledger, #ipe-section-bind) > .ipe-section-header > span:first-child::before { content: none; }
+html #ipe-panel#ipe-panel :is(#ipe-section-ledger, #ipe-section-bind) > .ipe-section-body { padding: 0 !important; border: 0 !important; }
 
 /* ---- 开关那一栏：副色的虚线小盒 ---- */
 html #ipe-panel#ipe-panel .ipe-section-body .ipe-switch-row {
@@ -3176,6 +3187,7 @@ html body:not(#_) #ipe-drawer#ipe-drawer .ipe-tab.ipe-tab-on {
 }
 html body:not(#_) #ipe-drawer#ipe-drawer .ipe-tab.ipe-tab-on[data-ipe-tabbtn="image"]::before { content: var(--dg-bullet) " 生图"; }
 html body:not(#_) #ipe-drawer#ipe-drawer .ipe-tab.ipe-tab-on[data-ipe-tabbtn="ledger"]::before { content: var(--dg-bullet) " 挂账"; }
+html body:not(#_) #ipe-drawer#ipe-drawer .ipe-tab.ipe-tab-on[data-ipe-tabbtn="bind"]::before { content: var(--dg-bullet) " 预设"; }
 /* 页签、体检那一条、两页内容外面原来各套着一层细线框：卡片自己有边了，外面这层拿掉 */
 html body:not(#_) #ipe-drawer#ipe-drawer .inline-drawer-content > [data-ipe-tab] { padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
 /* 页签下面放「🩺 体检」的那一条：不要自己的壳 */

@@ -36,7 +36,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
         // 2.29.0 按「多久用一次」排：预览（工作台）→ 这张卡 → 画风与规则 → API → 备份；公共块并进画风模板当子折叠
         const wantTitle = { preview: '预览', anchors: '这张卡 · 角色锚点', template: '画风模板', system: '系统提示', rules: '提取规则', api: 'API 配置 · 副 AI 连接', backup: '备份与外观' };
         check(drawerCards.map(c => c.dataset.ipeFold.replace('drawer-image-', '')).join(',') === Object.keys(wantTitle).join(',') && drawerCards.every(c => wantTitle[c.dataset.ipeFold.replace('drawer-image-', '')] === c.querySelector('summary').textContent), '抽屉七张卡按工作台 → 这张卡 → 画风与规则 → API → 备份排，名字和标题一一对上（' + drawerCards.map(c => c.dataset.ipeFold.replace('drawer-image-', '') + '=' + c.querySelector('summary').textContent).join(' ') + '）');
-        check([...panel.querySelectorAll('.ipe-sections > .ipe-section')].map(s => s.id.replace('ipe-section-', '')).join(',') === 'card,preview,char-anchors,base-template,system-prompt,extract-rules,api-config,backup,ledger', '浮窗区块同样的顺序（2.40.0 最前面多了「这张卡」总览）');
+        check([...panel.querySelectorAll('.ipe-sections > .ipe-section')].map(s => s.id.replace('ipe-section-', '')).join(',') === 'card,preview,char-anchors,base-template,system-prompt,extract-rules,api-config,backup,ledger,bind', '浮窗区块同样的顺序（2.40.0 最前面多了「这张卡」总览；2.52.0 最后多了第三页「预设绑卡」）');
         for (const prefix of ['ipe', 'iped']) {
             const g = id => d.querySelector('#' + prefix + '-' + id);
             check(!!g('common-slot').closest('details') && g('common-slot').closest('details').querySelector('summary').textContent.indexOf('公共块') === 0 && !!g('common-slot').closest(prefix === 'ipe' ? '#ipe-section-base-template' : '[data-ipe-fold="drawer-image-template"]'), prefix + ' 公共块并进了画风模板，当子折叠');
@@ -602,6 +602,44 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
         check(!d.querySelector('#iped-npc-use').checked && d.querySelector('#iped-npc > summary').textContent.indexOf('写一次，所有卡都认') >= 0 && d.querySelector('#iped-npc-info').textContent.indexOf('一套都没用') >= 0 && d.querySelector('#iped-cast-status').textContent.indexOf('NPC 库') < 0, '在小面板取消「在用」：抽屉那边的勾、标题、说明、人物锁那行一起变');
         w.confirm = () => true; d.querySelector('#ipe-npc-delete').click();
         check(w.eval('ipeNpcLibs().length') === 0 && d.querySelector('#iped-npc-text').disabled && d.querySelector('#iped-npc-text').value === '' && d.querySelector('#iped-npc-slot').options.length === 0, '删掉这套：两边回到「还没有库」');
+        // 2.52.0 第三页「预设绑卡」：两处入口都有，各有各的一套控件，两边同步
+        const tb52 = sel => [...d.querySelectorAll(sel + ' [data-ipe-tabbtn]')].map(b => b.getAttribute('data-ipe-tabbtn')).join();
+        check(tb52('#ipe-panel') === 'image,ledger,bind' && tb52('#ipe-drawer') === 'image,ledger,bind', '两处入口的页签都是三颗：生图、挂账、预设');
+        const css52 = fs.readFileSync(__dirname + '/style.css', 'utf8');
+        check(/#ipe-panel \.ipe-tab\[data-ipe-tabbtn="bind"\]::before,\s*#ipe-drawer \.ipe-tab\[data-ipe-tabbtn="bind"\]::before \{\s*content: "预设";/.test(css52)
+            && css52.includes('html #ipe-panel#ipe-panel .ipe-tab.ipe-tab-on[data-ipe-tabbtn="bind"]::before { content: var(--dg-bullet) " 预设"; }')
+            && css52.includes('html body:not(#_) #ipe-drawer#ipe-drawer .ipe-tab.ipe-tab-on[data-ipe-tabbtn="bind"]::before { content: var(--dg-bullet) " 预设"; }'),
+            '第三颗页签的字写在样式表里（页签的字都是样式表画的，漏了就是一颗空白按钮）');
+        const host52 = { ipe: d.querySelector('#ipe-section-bind'), iped: d.querySelector('#ipe-drawer [data-ipe-tab="bind"]') };
+        for (const prefix of ['ipe', 'iped']) {
+            check(!!host52[prefix] && ['on', 'card', 'preset', 'list', 'pick', 'status', 'all', 'adopt'].every(k => host52[prefix].querySelector('#' + prefix + '-bind-' + k)), prefix + ' 第三页控件齐全，都在第三页里');
+        }
+        w.ui.ipeSetActiveTab('bind');
+        check(host52.ipe.style.display !== 'none' && host52.iped.style.display !== 'none' && panel.querySelector('#ipe-section-ledger').style.display === 'none' && drawer.querySelector('[data-ipe-tab="image"]').style.display === 'none'
+            && drawer.querySelector('[data-ipe-tab="ledger"]').style.display === 'none' && panel.getAttribute('data-ipe-page') === 'bind' && css52.includes('html #ipe-panel#ipe-panel[data-ipe-page="bind"] :is(#ipe-guide, #ipe-section-card) { display: none !important; }'), '切到第三页：两处入口都只露出预设绑卡；小面板上新手引导和「这张卡」总览在这页收起来');
+        check([...d.querySelectorAll('[data-ipe-tabbtn="bind"] > .ipe-tab-fallback')].length === 2 && css52.includes('.ipe-tab > .ipe-tab-fallback { display: none !important; }'), '酒馆还拿着旧样式表时，第三颗页签靠自带的字顶上，不会是一颗空白按钮');
+        w.ui.ipeSetActiveTab('image'); check(panel.getAttribute('data-ipe-page') === 'image', '切回生图：那两张卡照常'); w.ui.ipeSetActiveTab('bind');
+        check(d.querySelector('#ipe-bind-on').disabled === false && /酒馆版本没给扩展开/.test(d.querySelector('#iped-bind-preset').textContent), '老酒馆（没有换预设的口子）：页面直接说用不了，不装样子');
+        const os52 = { prompts: [{ identifier: 'main', name: '主提示' }, { identifier: 'u1', name: '文风' }], prompt_order: [{ character_id: 100001, order: [{ identifier: 'main', enabled: true }, { identifier: 'u1', enabled: true }] }] };
+        tavern.chatCompletionSettings = os52; tavern.mainApi = 'openai';
+        tavern.getPresetManager = () => ({ getSelectedPresetName: () => '甲', findPreset: n => (n === '甲' ? 'v' : undefined), selectPreset: async () => {} });
+        const on52 = d.querySelector('#iped-bind-on'); on52.checked = true; on52.dispatchEvent(new w.Event('change', { bubbles: true }));
+        check(d.querySelector('#ipe-bind-on').checked && /这张卡的预设：「甲」/.test(d.querySelector('#ipe-bind-preset').textContent) && d.querySelector('#ipe-bind-preset').textContent === d.querySelector('#iped-bind-preset').textContent
+            && d.querySelector('#ipe-bind-status').textContent === d.querySelector('#iped-bind-status').textContent && /绑上了/.test(d.querySelector('#ipe-bind-status').textContent), '在抽屉里打开开关：小面板那边的开关、预设那行、状态行一起变');
+        os52.prompt_order[0].order[1].enabled = false; w.eval('ipeBindScan')();
+        const row52 = prefix => { const r = d.querySelector('#' + prefix + '-bind-list .ipe-bind-row'); return r ? r.querySelector('span').textContent + (r.querySelector('input[type="checkbox"]').checked ? ':开' : ':关') : ''; };
+        check(row52('ipe') === '文风:关' && row52('iped') === '文风:关', '在酒馆里关了一条：两处入口的列表都多出这一条');
+        const x52 = { ipe: d.querySelector('#ipe-bind-list .ipe-bind-x'), iped: d.querySelector('#iped-bind-list .ipe-bind-x') };
+        check(x52.ipe.tagName === 'BUTTON' && x52.ipe.classList.contains('ipe-btn') && x52.iped.tagName === 'INPUT' && x52.iped.classList.contains('menu_button') && x52.iped.value === '不管了', '「不管了」：小面板是面板的按钮，抽屉是酒馆的按钮');
+        const box52 = d.querySelector('#iped-bind-list input[type="checkbox"]'); box52.checked = true; box52.dispatchEvent(new w.Event('change', { bubbles: true }));
+        check(os52.prompt_order[0].order[1].enabled === true && row52('ipe') === '文风:开', '在抽屉的列表上勾一下：酒馆那条真的开了，小面板的列表跟着变');
+        d.querySelector('#ipe-bind-list .ipe-bind-x').click();
+        check(row52('ipe') === '' && row52('iped') === '' && /还没点名/.test(d.querySelector('#iped-bind-list').textContent), '在小面板点「不管了」：两边列表都清掉');
+        d.querySelector('#iped-bind-pick').click();
+        const ov52 = d.getElementById('ipe-zoom-overlay');
+        check(!!ov52 && ov52.querySelectorAll('.ipe-bind-item').length === 2 && ov52.querySelector('.ipe-zoom-ta').style.display === 'none', '抽屉里点「＋ 点名条目」：弹层列出两条');
+        w.ui.ipeZoomClose();
+        check(requests === 0, '第三页的操作一次副 AI 请求都不发');
         console.log('通过 ' + count + ' 项');
     } finally { w.close(); }
 })().catch(err => { console.error(err); process.exitCode = 1; });

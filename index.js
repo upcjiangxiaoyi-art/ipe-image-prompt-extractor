@@ -4,7 +4,7 @@
  */
 
 const EXT_NAME = "image-prompt-extractor";
-var IPE_VERSION = "2.51.0";
+var IPE_VERSION = "2.52.0";
 /* 内置生图包裹（2.14.0）：默认模板、新建模板的初值、挂账剥标签的兜底，都认这一个。
    之前是 image###…###；老聊天里已经注入过的 image### 楼仍按 IPE_LEGACY_IMAGE_TEMPLATE 剥，不留脏正文。 */
 var IPE_DEFAULT_IMAGE_TEMPLATE = "<draw>{Description}</draw>";
@@ -93,6 +93,7 @@ const DEFAULTS = {
     npcLibsJson: "",               // 2.51.0 👥 NPC 通用库：[{ id, name, value }]，跨卡通用的人物段
     npcLibUseJson: "",             // 2.51.0 哪几套在用：{ "*": conf, "<卡键>": conf }，conf = { use: [库 id], card: 重名时用这张卡锚点里的 }
     activeNpcLib: "",              // 2.51.0 库的下拉里选着哪套（只管编辑）
+    presetBindJson: "",            // 2.52.0 🎛 预设绑卡：{ "<卡键>": { on, label, preset: 预设名, entries: { 预设名: { 条目 id: { e: 开没开, n: 名字 } } } } }
     commonInUse: null,     // 2.46.0 现在挂的公共块：null = 还没定（升级后头一回载入时，按当时那个模板挂的那份定下来）/ "" = 不挂 / 公共块 id
     anchorPresetsJson: "",
     activeAnchorPreset: "anchor_1",
@@ -3927,10 +3928,11 @@ function ipeLedgerSaveFromEditor(which) {
 
 /* ---- Tab 切换：浮窗与抽屉各切各的容器，互不影响 ---- */
 function ipeSetActiveTab(tab) {
-    tab = (tab === "ledger") ? "ledger" : "image";
+    tab = (tab === "ledger" || tab === "bind") ? tab : "image";
     save("activeTab", tab);
     var rd = ipeRootDocument();
     try {
+        var pn = rd.getElementById("ipe-panel"); if (pn) pn.setAttribute("data-ipe-page", tab);   // 2.52.0 样式表按这个把第三页上不相干的两张卡（新手引导、「这张卡」总览）收起来
         rd.querySelectorAll("[data-ipe-tab]").forEach(function(el){
             el.style.display = (el.getAttribute("data-ipe-tab") === tab) ? "" : "none";
         });
@@ -3940,6 +3942,7 @@ function ipeSetActiveTab(tab) {
         });
     } catch(e) {}
     if (tab === "ledger") ipeLedgerRefreshVisibleUI();
+    if (tab === "bind") { try { ipeBindRefreshUI(); } catch(eB) {} }   // 2.52.0 第三页：切过来时把「酒馆现在用的预设」那行刷新一下
 }
 
 function ipeGetApiProfiles() {
@@ -7341,6 +7344,605 @@ function ipeNpcRefreshUI() {
 }
 
 /* ============================================================
+   🎛 预设绑卡（2.52.0）——第三页
+   酒馆的「聊天补全预设」和里面每条提示词的开关是全局一份：换了卡不会跟着换。这一页让它们跟卡走：
+     · 在卡上打开「预设和条目跟着这张卡」= 把现在用的预设记到这张卡上。以后进这张卡（群聊 = 这个群），自动换成它
+     · 条目只管点了名的：在绑了的卡上开 / 关过哪条，哪条就算点了名，记下开还是关；进卡时照着摆回去。没点名的不碰
+     · 改了自动记：在绑了的卡上换预设、开关条目，都记到这张卡上，不用另外点保存
+     · 没绑的卡什么都不动（保持上一张卡留下的样子）
+   认卡跟锚点锁一样用头像文件名。记在扩展设置里（presetBindJson），跟酒馆自己的设置同一次保存。
+   条目按「预设名 → 条目 id」记：main / nsfw 这些内置 id 每套预设都有，不分开会串。
+   怎么知道你改了：进卡（或上次记完）那一刻给酒馆的预设名 + 每条开关拍个照（ipeBindSeen），之后酒馆存设置、
+   点了条目开关、换聊天时再对一遍，不一样的就是你改的。酒馆载入一整套预设（换预设 / 导入覆盖）不算改条目；
+   插件自己换预设、拨条目的那一下（ipeBindBusy）也不算。
+   换预设走的是酒馆自己那个下拉（跟手动换一模一样）：没点「保存预设」的改动（条目里的字、参数）会被新载入的盖掉——
+   点了名的条目开关不怕，插件记着，载入完照着摆回去。
+   ============================================================ */
+var IPE_BIND_DUMMY = "100001";      // 酒馆聊天补全的条目开关是全局一份，挂在这个假角色号下面（openai.js 的 promptOrder.dummyId）
+var ipeBindCache = { raw: null, map: {} };
+var ipeBindSeen = null;             // { card, preset, states: { 条目 id: 开没开 } }
+var ipeBindBusy = 0;
+var ipeBindLoading = 0;             // 酒馆正在载入一套预设（BEFORE → AFTER 之间）：记的是开始的时刻
+var ipeBindEpoch = 0;
+var ipeBindNote = { text: "", color: "" };
+var ipeBindMod = null;
+var ipeBindQueue = Promise.resolve();
+
+function ipeBindHas(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+function ipeBindMap() {
+    var raw = String(cfg().presetBindJson || "");
+    if (ipeBindCache.raw === raw) return ipeBindCache.map;
+    var m = ipeSafeJsonParse(raw, null);
+    if (!m || typeof m !== "object" || Array.isArray(m)) m = {};
+    Object.keys(m).forEach(function(k){
+        var c = m[k];
+        if (!c || typeof c !== "object") { delete m[k]; return; }
+        c.on = c.on === true; c.preset = String(c.preset || ""); c.label = String(c.label || "");
+        if (!c.entries || typeof c.entries !== "object" || Array.isArray(c.entries)) c.entries = {};
+    });
+    ipeBindCache = { raw: raw, map: m };
+    return m;
+}
+function ipeBindSaveMap(map) {
+    var raw = JSON.stringify(map || {});
+    ipeBindCache = { raw: raw, map: map || {} };
+    save("presetBindJson", raw);
+}
+/* 这张卡绑着（开关开着）的那份；没绑 / 停着 = null */
+function ipeBindOnConf(key) { var c = key ? ipeBindMap()[key] : null; return (c && c.on) ? c : null; }
+
+/* ---- 酒馆那头 ---- */
+function ipeBindST() {
+    try {
+        var c = ctx();
+        var pm = (typeof c.getPresetManager === "function") ? c.getPresetManager("openai") : null;
+        var os = c.chatCompletionSettings || null;
+        if (!pm || !os || typeof pm.getSelectedPresetName !== "function" || typeof pm.findPreset !== "function" || typeof pm.selectPreset !== "function") return null;
+        return { c: c, pm: pm, os: os };
+    } catch(e) { return null; }
+}
+function ipeBindOrder(os) {
+    var po = os && os.prompt_order;
+    if (!Array.isArray(po)) return null;
+    for (var i = 0; i < po.length; i++) if (po[i] && String(po[i].character_id) === IPE_BIND_DUMMY && Array.isArray(po[i].order)) return po[i].order;
+    return null;
+}
+/* 酒馆现在的样子：用的哪套预设、每条开没开 */
+function ipeBindRead() {
+    var st = ipeBindST();
+    if (!st) return { ok: false, why: "这个酒馆版本没给扩展开「换预设」的口子，预设绑卡用不了。把酒馆更新到新一点的版本再试" };
+    var api = ""; try { api = String(st.c.mainApi || ""); } catch(e) {}
+    if (api && api !== "openai") return { ok: false, why: "现在连的不是「聊天补全」。预设绑卡只管聊天补全的预设，这会儿先歇着" };
+    var order = ipeBindOrder(st.os);
+    if (!order) return { ok: false, why: "没读到酒馆的提示词条目列表" };
+    var names = {};
+    (Array.isArray(st.os.prompts) ? st.os.prompts : []).forEach(function(p){ if (p && p.identifier != null) names[String(p.identifier)] = String(p.name || ""); });
+    var list = [], states = {};
+    order.forEach(function(o){
+        if (!o || o.identifier == null) return;
+        var id = String(o.identifier);
+        if (ipeBindHas(states, id) || !ipeBindHas(names, id)) return;
+        states[id] = !!o.enabled; list.push({ id: id, name: names[id] || id, on: !!o.enabled });
+    });
+    var preset = ""; try { preset = String(st.pm.getSelectedPresetName() || ""); } catch(e) {}
+    return { ok: true, preset: preset, list: list, states: states };
+}
+function ipeBindSnap(card, st) { return { card: card, preset: st.preset, states: Object.assign({}, st.states) }; }
+function ipeBindModule() {
+    if (!ipeBindMod) ipeBindMod = (async function(){
+        try { return await import("../../../openai.js"); } catch(e) {}
+        try { return await import("/scripts/openai.js"); } catch(e2) {}
+        return null;
+    })();
+    return ipeBindMod;
+}
+/* 拨完条目：让酒馆存设置，把它自己那张条目列表重画一下（不重画的话，列表上的开关图标还是旧的） */
+function ipeBindCommit(ids) {
+    try { var c = ctx(); if (typeof c.saveSettingsDebounced === "function") c.saveSettingsDebounced(); } catch(e) {}
+    try {
+        ipeBindModule().then(function(m){
+            var pm = m && m.promptManager; if (!pm) return;
+            try { var counts = pm.tokenHandler && pm.tokenHandler.getCounts(); if (counts) ids.forEach(function(id){ counts[id] = null; }); } catch(e) {}
+            try { pm.render(false); } catch(e) {}
+        }, function(){});
+    } catch(e) {}
+}
+/* 把这张卡在这套预设下点过名的条目照着摆回去。changed = 真拨了的；gone = 预设里已经没有的 */
+function ipeBindApplyEntries(conf, preset) {
+    var out = { changed: [], gone: [] };
+    var want = conf && conf.entries && conf.entries[preset];
+    if (!want) return out;
+    var st = ipeBindST(), order = st ? ipeBindOrder(st.os) : null;
+    if (!order) return out;
+    var by = {};
+    order.forEach(function(o){ if (o && o.identifier != null && !ipeBindHas(by, String(o.identifier))) by[String(o.identifier)] = o; });
+    Object.keys(want).forEach(function(id){
+        var w = want[id] || {}, o = ipeBindHas(by, id) ? by[id] : null;
+        if (!o) { out.gone.push(w.n || id); return; }
+        if (!!o.enabled !== !!w.e) { o.enabled = !!w.e; out.changed.push(id); }
+    });
+    if (out.changed.length) ipeBindCommit(out.changed);
+    return out;
+}
+
+function ipeBindSay(text, color) {
+    ipeBindNote = { text: String(text || ""), color: color || "" };
+    ["#ipe-bind-status", "#iped-bind-status"].forEach(function(id){ var e = q(id); if (e) ipeStatusPaint(e, ipeBindNote.text, ipeBindNote.color); });
+    if (text) ipeLog("预设", text);
+}
+
+/* ---- 对一遍：跟拍的那张照不一样的，就是你改的 ---- */
+function ipeBindScan(fromChat) {
+    if (ipeBindBusy || !ipeBindSeen) return false;
+    if (ipeBindLoading && Date.now() - ipeBindLoading < 15000) return false;
+    var seen = ipeBindSeen, map = ipeBindMap(), conf = map[seen.card];
+    if (!conf || !conf.on) { ipeBindSeen = null; return false; }
+    /* 酒馆每存一次设置都会来对一遍，绝大多数时候什么都没变：先只比开关，一样就走，不去翻条目名字 */
+    var h = ipeBindST(), order = h ? ipeBindOrder(h.os) : null, same = !!order;
+    if (same) { try { same = String(h.pm.getSelectedPresetName() || "") === seen.preset; } catch(eN) { same = false; } }
+    for (var i = 0; same && i < order.length; i++) {
+        var o = order[i];
+        if (o && o.identifier != null && !(ipeBindHas(seen.states, o.identifier) && seen.states[o.identifier] === !!o.enabled)) same = false;
+    }
+    if (same) return false;
+    var st = ipeBindRead();
+    if (!st.ok) return false;
+    if (st.preset !== seen.preset) return fromChat ? false : ipeBindAfterPreset(st);   // 换聊天那一下看到预设变了：可能是酒馆自己按卡名换的，不算到上一张卡头上
+    var got = [];
+    st.list.forEach(function(it){
+        if (!ipeBindHas(seen.states, it.id) || seen.states[it.id] === it.on) return;
+        var ent = conf.entries[st.preset] || (conf.entries[st.preset] = {});
+        ent[it.id] = { e: it.on, n: it.name }; got.push(it);
+    });
+    ipeBindSeen = ipeBindSnap(seen.card, st);
+    if (!got.length) return false;
+    ipeBindSaveMap(map);
+    ipeBindSay("记到「" + (conf.label || "这张卡") + "」上了：" + got.slice(0, 3).map(function(it){ return it.name + (it.on ? " 开" : " 关"); }).join("、") + (got.length > 3 ? " 等 " + got.length + " 条" : ""), "#6ec577");
+    ipeBindRefreshUI();
+    return true;
+}
+/* 酒馆刚载入了一套预设（你在酒馆里换的 / 同名导入覆盖的）：预设名记到这张卡上，这套预设下点过名的条目照着摆回去 */
+function ipeBindAfterPreset(st) {
+    var seen = ipeBindSeen; if (!seen) return false;
+    var map = ipeBindMap(), conf = map[seen.card];
+    if (!conf || !conf.on) { ipeBindSeen = null; return false; }
+    var was = conf.preset;
+    conf.preset = st.preset;
+    var r = ipeBindApplyEntries(conf, st.preset);
+    if (was !== st.preset) ipeBindSaveMap(map);
+    var now = ipeBindRead();
+    ipeBindSeen = ipeBindSnap(seen.card, now.ok ? now : st);
+    var back = r.changed.length ? "点过名的 " + r.changed.length + " 条照着摆回去了" : "";
+    if (was !== st.preset) ipeBindSay("「" + (conf.label || "这张卡") + "」的预设记成「" + st.preset + "」了" + (back ? "，这套预设下" + back : ""), "#6ec577");
+    else if (back) ipeBindSay("预设「" + st.preset + "」重新载入了，" + back, "#6ec577");
+    ipeBindRefreshUI();
+    return true;
+}
+function ipeBindOnPresetLoaded() {
+    ipeBindLoading = 0;
+    if (ipeBindBusy) return;
+    if (!ipeBindSeen) { ipeBindRefreshUI(); return; }
+    var st = ipeBindRead();
+    if (st.ok) ipeBindAfterPreset(st);
+}
+/* 酒馆里给预设改了名：所有卡记的名字跟着改 */
+function ipeBindRenamed(ev) {
+    if (!ev || (ev.apiId && ev.apiId !== "openai")) return;
+    var a = String(ev.oldName || ""), b = String(ev.newName || "");
+    if (!a || !b || a === b) return;
+    var map = ipeBindMap(), hit = 0;
+    Object.keys(map).forEach(function(k){
+        var c = map[k];
+        if (c.preset === a) { c.preset = b; hit++; }
+        if (c.entries[a]) { if (!c.entries[b]) c.entries[b] = c.entries[a]; delete c.entries[a]; hit++; }
+    });
+    if (ipeBindSeen && ipeBindSeen.preset === a) ipeBindSeen.preset = b;
+    if (!hit) return;
+    ipeBindSaveMap(map);
+    ipeBindSay("预设「" + a + "」改名成「" + b + "」了，绑着它的卡跟着改好了", "#6ec577");
+    ipeBindRefreshUI();
+}
+
+/* ---- 进卡：绑了的卡，换成它的预设、把点过名的条目摆回去 ---- */
+function ipeBindOnChat(quiet) {
+    try { ipeBindScan(true); } catch(e) {}      // 上一张卡上还没来得及记的开关，先记到上一张卡
+    var my = ++ipeBindEpoch;
+    ipeBindSeen = null;
+    /* 排队一个一个来：上一次换预设还没落地就连着换卡，后一次要等前一次的预设载入完再看（不然会照着旧的条目表拨，白拨） */
+    var run = function(){ return my === ipeBindEpoch ? ipeBindEnter(my, quiet) : { bound: false, stale: true }; };
+    var p = ipeBindQueue.then(run, run);
+    ipeBindQueue = p.then(function(){}, function(){});
+    return p;
+}
+async function ipeBindEnter(my, quiet) {
+    var key = ipeAnchorCardKey();
+    var out = { bound: false, switched: false, missing: false, changed: 0, gone: 0 };
+    ipeBindSay("", "");
+    var map = ipeBindMap(), conf = key ? map[key] : null;
+    if (!conf || !conf.on) { ipeBindRefreshUI(); return out; }
+    out.bound = true;
+    var st = ipeBindRead();
+    if (!st.ok) { ipeBindSay(st.why, "#d4a55a"); ipeBindRefreshUI(); return out; }
+    var label = ipeAnchorCardLabel() || conf.label || "这张卡";
+    if (conf.preset && conf.preset !== st.preset) {
+        ipeBindBusy++;
+        try {
+            var h = ipeBindST(), v = h ? h.pm.findPreset(conf.preset) : undefined;
+            if (v === undefined || v === null) out.missing = true;
+            else { await h.pm.selectPreset(v); out.switched = true; }
+        } catch(e) { out.error = String((e && e.message) || e); }
+        finally { ipeBindBusy--; }
+        if (my !== ipeBindEpoch) return out;    // 这期间又换了卡：后来那次说了算
+        st = ipeBindRead();
+        if (!st.ok) { ipeBindSay(st.why, "#d4a55a"); ipeBindRefreshUI(); return out; }
+        if (out.switched && st.preset !== conf.preset) { out.switched = false; out.error = out.error || "酒馆没换过去"; }
+    }
+    if (!out.missing && !out.error) {
+        var r = ipeBindApplyEntries(conf, st.preset);
+        out.changed = r.changed.length; out.gone = r.gone.length;
+        if (r.changed.length) st = ipeBindRead();
+    }
+    if (label && conf.label !== label) { conf.label = label; ipeBindSaveMap(map); }
+    ipeBindSeen = ipeBindSnap(key, st);
+    var msg = "", color = "#6ec577";
+    if (out.missing) { msg = "「" + label + "」绑的预设「" + conf.preset + "」在酒馆里找不到了（改名或者删了），没换，现在还是「" + st.preset + "」。在酒馆里换一套，这张卡就记成新的"; color = "#d4726a"; }
+    else if (out.error) { msg = "「" + label + "」的预设「" + conf.preset + "」没换成：" + out.error; color = "#d4726a"; }
+    else if (out.switched || out.changed) msg = "🎛「" + label + "」：" + (out.switched ? "预设换成「" + st.preset + "」" : "预设「" + st.preset + "」") + (out.changed ? "，点过名的 " + out.changed + " 条摆回去了" : "");
+    else msg = "「" + label + "」绑着预设「" + st.preset + "」，现在就是这样，没什么要动的";
+    ipeBindSay(msg, color);
+    ipeBindRefreshUI();
+    if (!quiet && (out.missing || out.error || out.switched || out.changed)) {
+        try { ipeNotice({ kind: (out.missing || out.error) ? "error" : "ok", title: "小海螺 · 预设跟卡", body: msg, timeout: 4500 }); } catch(eN) {}
+    }
+    return out;
+}
+
+/* ---- 页面上的几个动作 ---- */
+function ipeBindSetOn(on) {
+    var key = ipeAnchorCardKey();
+    if (!key) return { ok: false, why: "先进一张角色卡（或者群聊），再回这页打开" };
+    var map = ipeBindMap(), conf = map[key];
+    if (!on) {
+        if (conf) { conf.on = false; ipeBindSaveMap(map); }
+        ipeBindSeen = null;
+        return { ok: true, on: false };
+    }
+    var st = ipeBindRead();
+    if (!st.ok) return { ok: false, why: st.why };
+    if (!conf) conf = map[key] = { on: true, label: "", preset: "", entries: {} };
+    conf.on = true; conf.label = ipeAnchorCardLabel() || conf.label || ""; conf.preset = st.preset;
+    var ent = conf.entries[st.preset];   // 以前点过名的：开关记成眼前这个样子（打开开关 = 照现在的记，不去动酒馆）
+    if (ent) Object.keys(ent).forEach(function(id){ if (ipeBindHas(st.states, id)) ent[id].e = st.states[id]; });
+    ipeBindSaveMap(map);
+    ipeBindSeen = ipeBindSnap(key, st);
+    return { ok: true, on: true, preset: st.preset };
+}
+/* 在这页上直接开 / 关一条点过名的（同时真去拨酒馆的） */
+function ipeBindSetEntry(id, on) {
+    var key = ipeAnchorCardKey(), map = ipeBindMap(), conf = key ? map[key] : null;
+    if (!conf || !conf.on) return false;
+    var st = ipeBindRead(), h = ipeBindST(), order = h ? ipeBindOrder(h.os) : null;
+    if (!st.ok || !order || !ipeBindHas(st.states, id)) return false;
+    var o = null, name = id;
+    order.forEach(function(x){ if (!o && x && String(x.identifier) === id) o = x; });
+    st.list.forEach(function(it){ if (it.id === id) name = it.name; });
+    if (!o) return false;
+    var changed = !!o.enabled !== !!on;
+    o.enabled = !!on;
+    (conf.entries[st.preset] || (conf.entries[st.preset] = {}))[id] = { e: !!on, n: name };
+    ipeBindSaveMap(map);
+    if (changed) ipeBindCommit([id]);
+    st.states[id] = !!on;
+    ipeBindSeen = ipeBindSnap(key, st);
+    return true;
+}
+/* 「不管了」：这条不再跟卡，酒馆里现在什么样就什么样 */
+function ipeBindDrop(id, preset) {
+    var key = ipeAnchorCardKey(), map = ipeBindMap(), conf = key ? map[key] : null;
+    if (!conf) return false;
+    var ent = conf.entries[preset];
+    if (!ent || !ipeBindHas(ent, id)) return false;
+    delete ent[id];
+    if (!Object.keys(ent).length) delete conf.entries[preset];
+    ipeBindSaveMap(map);
+    return true;
+}
+/* 挑条目的弹层关掉时：ids = 这套预设下要点名的全部 id */
+function ipeBindName(ids) {
+    var key = ipeAnchorCardKey(), map = ipeBindMap(), conf = key ? map[key] : null, st = ipeBindRead();
+    if (!conf || !conf.on || !st.ok) return null;
+    var ent = conf.entries[st.preset] || {}, next = {}, add = 0, del = 0, want = {};
+    ids.forEach(function(id){ want[id] = true; });
+    st.list.forEach(function(it){
+        if (!want[it.id]) { if (ipeBindHas(ent, it.id)) del++; return; }
+        if (ipeBindHas(ent, it.id)) next[it.id] = ent[it.id]; else { next[it.id] = { e: it.on, n: it.name }; add++; }
+    });
+    Object.keys(ent).forEach(function(id){ if (!ipeBindHas(st.states, id)) next[id] = ent[id]; });   // 预设里已经没有的那几条：弹层里看不到，留着，要删在页面上点「不管了」
+    if (Object.keys(next).length) conf.entries[st.preset] = next; else delete conf.entries[st.preset];
+    if (add || del) ipeBindSaveMap(map);
+    return { add: add, del: del, n: Object.keys(next).length };
+}
+function ipeBindForget(key) {
+    var map = ipeBindMap();
+    if (!map[key]) return false;
+    delete map[key];
+    ipeBindSaveMap(map);
+    if (ipeBindSeen && ipeBindSeen.card === key) ipeBindSeen = null;
+    return true;
+}
+function ipeBindCount(conf) { var n = 0; Object.keys(conf.entries || {}).forEach(function(p){ n += Object.keys(conf.entries[p] || {}).length; }); return n; }
+function ipeBindDiag() {
+    var map = ipeBindMap(), keys = Object.keys(map), on = keys.filter(function(k){ return map[k].on; }).length;
+    var key = ipeAnchorCardKey(), conf = key ? map[key] : null, st = ipeBindRead();
+    return "绑了 " + on + " 张卡" + (keys.length > on ? "（另有 " + (keys.length - on) + " 张停着）" : "")
+        + "｜这张卡：" + (!key ? "没打开角色卡" : !conf ? "没绑" : (conf.on ? "绑着" : "停着") + "「" + conf.preset + "」，点名 " + Object.keys(conf.entries[conf.preset] || {}).length + " 条")
+        + "｜酒馆现在：" + (st.ok ? "「" + st.preset + "」" + st.list.length + " 条" : st.why);
+}
+
+/* ---- 页面 ---- */
+var IPE_BIND_HINT = "酒馆的预设和里面每条的开关本来是全局一份，换卡不会跟着换。在这儿绑上，就跟着卡走：\n"
+    + "· 打开开关 = 把现在用的预设记到这张卡上，以后进这张卡自动换成它\n"
+    + "· 条目只管点了名的：在这张卡上开 / 关过哪条，哪条就自动点上名；进卡时照着摆回去，别的条目不碰\n"
+    + "· 在绑了的卡上换预设、开关条目，自动记，不用点保存。没绑的卡什么都不动\n"
+    + "换预设跟你自己在酒馆下拉里换是一回事：预设里改过没点「保存」的字和参数会被盖掉（点了名的开关不怕，这儿记着）。";
+function ipeBindBuild(d, p, panel, host) {
+    host.classList.add("ipe-ledger-desk", "ipe-bind-desk");
+    function hint(parent, id, text) {
+        var h = d.createElement("div"); if (id) h.id = id;
+        if (panel) h.className = "ipe-hint"; else h.style.cssText = "color:#888;font-size:12px;margin:4px 0";
+        h.style.whiteSpace = "pre-line"; h.style.overflowWrap = "anywhere"; h.textContent = text || ""; parent.appendChild(h); return h;
+    }
+    function btn(id, text, row) {
+        var x = d.createElement(panel ? "button" : "input"); x.id = id; x.type = "button";
+        if (panel) { x.className = "ipe-btn"; x.textContent = text; } else { x.className = "menu_button"; x.value = text; }
+        row.appendChild(x); return x;
+    }
+    function card(title, kind, folded) {
+        var box = d.createElement(folded ? "details" : "section");
+        box.className = "ipe-desk-card ipe-desk-" + kind + (folded ? " ipe-fold ipe-organized-card" : "");
+        if (folded) box.dataset.ipeFold = p + "-bind-" + kind;
+        var heading = d.createElement(folded ? "summary" : "h3"); heading.textContent = title; box.appendChild(heading);
+        var content = d.createElement("div"); content.className = "ipe-desk-content" + (folded ? " ipe-fold-body" : ""); box.appendChild(content);
+        host.appendChild(box);
+        return content;
+    }
+    var c1 = card("这张卡", "request", false);
+    hint(c1, p + "-bind-card", "");
+    var sw = d.createElement("div"); sw.className = "ipe-switch-row ipe-switch-col"; c1.appendChild(sw);
+    var item = d.createElement("div"), lab = d.createElement("label"), on = d.createElement("input");
+    on.type = "checkbox"; on.id = p + "-bind-on";
+    lab.appendChild(d.createTextNode("预设和条目跟着这张卡 ")); lab.appendChild(on); item.appendChild(lab); sw.appendChild(item);
+    hint(c1, p + "-bind-preset", "");
+    var r0 = ipeUiActions(d, panel); r0.id = p + "-bind-adopt-row"; r0.style.display = "none"; c1.appendChild(r0);
+    var adopt = btn(p + "-bind-adopt", "记成现在这套", r0);
+    var lt = d.createElement("label"); lt.textContent = "点了名的条目（进这张卡时照这里开 / 关；在这儿点也行）"; c1.appendChild(lt);
+    var list = d.createElement("div"); list.id = p + "-bind-list"; list.className = "ipe-bind-list"; c1.appendChild(list);
+    var r1 = ipeUiActions(d, panel); c1.appendChild(r1);
+    var pick = btn(p + "-bind-pick", "＋ 点名条目", r1);
+    var status = d.createElement("div"); status.id = p + "-bind-status";
+    if (panel) status.className = "ipe-preview-status"; else status.style.cssText = "color:#888;font-size:12px;margin:6px 0";
+    status.style.overflowWrap = "anywhere"; c1.appendChild(status);
+    var c2 = card("🗂 绑过的卡", "tools", true);
+    var all = d.createElement("div"); all.id = p + "-bind-all"; c2.appendChild(all);
+    var c3 = card("❓ 这页是干什么的", "display", true);
+    hint(c3, "", IPE_BIND_HINT);
+
+    on.addEventListener("change", function(){
+        var r = ipeBindSetOn(!!on.checked);
+        if (!r.ok) { on.checked = false; ipeBindSay(r.why, "#d4a55a"); ipeBindRefreshUI(); return; }
+        ipeBindSay(r.on ? "绑上了：以后进「" + (ipeAnchorCardLabel() || "这张卡") + "」，预设自动换成「" + r.preset + "」。接下来在酒馆里开 / 关哪条，哪条就自动点上名"
+                        : "停了：这张卡不再跟。点过名的条目还留着，再打开就接着用", "#6ec577");
+        ipeBindRefreshUI();
+    });
+    adopt.addEventListener("click", function(){
+        var r = ipeBindSetOn(true);
+        ipeBindSay(r.ok ? "这张卡的预设记成「" + r.preset + "」了" : r.why, r.ok ? "#6ec577" : "#d4a55a");
+        ipeBindRefreshUI();
+    });
+    pick.addEventListener("click", function(){ ipeBindPickerOpen(); });
+    list.addEventListener("change", function(ev){
+        var t = ev.target; if (!t || t.type !== "checkbox" || !t.hasAttribute("data-id")) return;
+        var id = t.getAttribute("data-id"), okSet = ipeBindSetEntry(id, !!t.checked);
+        if (okSet) ipeBindSay((t.getAttribute("data-name") || id) + (t.checked ? " 开了" : " 关了") + "，记到这张卡上了", "#6ec577");
+        ipeBindRefreshUI();
+    });
+    list.addEventListener("click", function(ev){
+        var t = ev.target; if (!t || !t.closest) return;
+        var x = t.closest(".ipe-bind-x"); if (!x) return;
+        try { ev.preventDefault(); } catch(e) {}
+        if (ipeBindDrop(x.getAttribute("data-id"), x.getAttribute("data-preset"))) ipeBindSay("「" + (x.getAttribute("data-name") || "") + "」不管了：以后这条在酒馆里什么样就什么样", "#6ec577");
+        ipeBindRefreshUI();
+    });
+    all.addEventListener("click", function(ev){
+        var t = ev.target; if (!t || !t.closest) return;
+        var x = t.closest(".ipe-bind-forget"); if (!x) return;
+        try { ev.preventDefault(); } catch(e) {}
+        if (ipeBindForget(x.getAttribute("data-key"))) ipeBindSay("解绑了「" + (x.getAttribute("data-name") || "") + "」：它记的预设和条目都删了", "#6ec577");
+        ipeBindRefreshUI();
+    });
+}
+function ipeBindArrange() {
+    var d = ipeRootDocument();
+    ["ipe", "iped"].forEach(function(p){
+        var panel = p === "ipe";
+        var host = panel ? q("#ipe-section-bind .ipe-section-body") : q('#ipe-drawer [data-ipe-tab="bind"]');
+        if (!host || host.dataset.ipeBind) return;
+        host.dataset.ipeBind = "1";
+        ipeBindBuild(d, p, panel, host);
+    });
+    ipeBindRefreshUI();
+}
+function ipeBindRowBtn(d, panel, cls, text) {
+    var x = d.createElement(panel ? "button" : "input"); x.type = "button";
+    if (panel) { x.className = "ipe-btn " + cls; x.textContent = text; } else { x.className = "menu_button " + cls; x.value = text; }
+    x.style.cssText = "flex:0 0 auto;margin:0;width:auto;min-width:0;padding:4px 10px;white-space:nowrap";
+    return x;
+}
+function ipeBindRefreshUI() {
+    var has = false; ["ipe", "iped"].forEach(function(p){ if (q("#" + p + "-bind-on")) has = true; });
+    if (!has) return;
+    var d = ipeRootDocument(), key = ipeAnchorCardKey(), map = ipeBindMap(), conf = key ? map[key] : null, st = ipeBindRead();
+    var label = ipeAnchorCardLabel() || (key ? "这张卡" : ""), on = !!(conf && conf.on);
+    var mismatch = on && st.ok && conf.preset !== st.preset;
+    var ent = (on && st.ok && conf.entries[st.preset]) || {};
+    var rows = [], pos = {};
+    if (st.ok) st.list.forEach(function(it, i){ pos[it.id] = i; });
+    Object.keys(ent).forEach(function(id){
+        var live = st.ok && ipeBindHas(st.states, id);
+        rows.push({ id: id, name: live ? (st.list[pos[id]].name || id) : ((ent[id] && ent[id].n) || id), on: live ? st.states[id] : !!(ent[id] && ent[id].e), live: live });
+    });
+    rows.sort(function(a, b){ return (a.live ? pos[a.id] : 1e9) - (b.live ? pos[b.id] : 1e9); });
+    var others = [];
+    if (conf) Object.keys(conf.entries).forEach(function(pn){ if (!st.ok || pn !== st.preset) others.push("「" + pn + "」" + Object.keys(conf.entries[pn]).length + " 条"); });
+    var cards = Object.keys(map).map(function(k){ return { key: k, c: map[k] }; });
+    cards.sort(function(a, b){ return String(a.c.label || a.key).localeCompare(String(b.c.label || b.key), "zh"); });
+    var sig = JSON.stringify([key, on, st.ok ? st.preset : "", rows, cards.map(function(x){ return [x.key, x.c.on, x.c.label, x.c.preset, ipeBindCount(x.c)]; })]);
+    ["ipe", "iped"].forEach(function(p){
+        var panel = p === "ipe", el = function(s){ return q("#" + p + "-bind-" + s); };
+        var sw = el("on"); if (!sw) return;
+        el("card").textContent = key ? "现在这张卡：" + label : "还没进角色卡。进一张卡（或者群聊），再回这页打开开关";
+        sw.checked = on; sw.disabled = !key;
+        el("preset").textContent = !st.ok ? st.why
+            : !key ? "酒馆现在用的预设：「" + st.preset + "」"
+            : !on ? "酒馆现在用的预设：「" + st.preset + "」。打开上面的开关，就把它记到这张卡上"
+                    + (conf && ipeBindCount(conf) ? "（这张卡以前点过名的 " + ipeBindCount(conf) + " 条还留着）" : "")
+            : mismatch ? "这张卡记的预设「" + conf.preset + "」跟酒馆现在用的「" + st.preset + "」不一样（记的那套可能改名或者删了）。在酒馆里换一套，这儿自动记成新的；或者点下面这颗"
+            : "这张卡的预设：「" + st.preset + "」。在酒馆里换一套，这儿自动跟着记"
+              + (others.length ? "\n这张卡在别的预设下也点过名：" + others.join("、") + "（换回那套预设时生效）" : "");
+        el("adopt-row").style.display = mismatch ? "" : "none";
+        var ad = el("adopt"), adText = "记成现在这套「" + (st.ok ? st.preset : "") + "」";
+        if (ad) { if (panel) ad.textContent = adText; else ad.value = adText; }
+        el("pick").disabled = !(on && st.ok);
+        var st0 = el("status"); if (st0 && st0.textContent !== ipeBindNote.text) ipeStatusPaint(st0, ipeBindNote.text, ipeBindNote.color);
+        var list = el("list"), all = el("all");
+        if (list.__ipeSig === sig) return;
+        list.__ipeSig = sig;
+        list.textContent = "";
+        if (!rows.length) {
+            var em = d.createElement("div");
+            if (panel) em.className = "ipe-hint"; else em.style.cssText = "color:#888;font-size:12px;margin:4px 0";
+            em.textContent = !on ? "打开上面的开关以后，这里列出这张卡点了名的条目"
+                : "还没点名。去酒馆的预设里开 / 关一条，它就自动出现在这儿；也可以点下面的「＋ 点名条目」自己挑";
+            list.appendChild(em);
+        }
+        rows.forEach(function(r){
+            var row = d.createElement("div"); row.className = "ipe-bind-row";
+            row.style.cssText = "display:flex;align-items:center;gap:8px;padding:7px 2px;border-bottom:1px solid rgba(128,128,128,.22);min-width:0";
+            var lab = d.createElement("label");
+            lab.style.cssText = "display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:8px;flex:1 1 auto;min-width:0;margin:0;cursor:pointer";
+            var c = d.createElement("input"); c.type = "checkbox"; c.checked = !!r.on; c.disabled = !r.live;
+            c.setAttribute("data-id", r.id); c.setAttribute("data-name", r.name);
+            c.style.cssText = "flex:0 0 auto;width:20px;height:20px;margin:0";
+            var tx = d.createElement("span"); tx.style.cssText = "flex:1 1 auto;min-width:0;overflow-wrap:anywhere;text-align:left" + (r.live ? "" : ";opacity:.6");
+            tx.textContent = r.name + (r.live ? "" : "（这套预设里没有了）");
+            var tag = d.createElement("span"); tag.className = "ipe-bind-state"; tag.style.cssText = "flex:0 0 auto;font-size:12px;opacity:.75;white-space:nowrap";
+            tag.textContent = r.on ? "开" : "关";
+            lab.appendChild(c); lab.appendChild(tx); lab.appendChild(tag);
+            var x = ipeBindRowBtn(d, panel, "ipe-bind-x", "不管了");
+            x.setAttribute("data-id", r.id); x.setAttribute("data-name", r.name); x.setAttribute("data-preset", st.ok ? st.preset : "");
+            x.title = "这条不再跟卡：酒馆里现在什么样就什么样";
+            row.appendChild(lab); row.appendChild(x); list.appendChild(row);
+        });
+        all.textContent = "";
+        if (!cards.length) {
+            var em2 = d.createElement("div");
+            if (panel) em2.className = "ipe-hint"; else em2.style.cssText = "color:#888;font-size:12px;margin:4px 0";
+            em2.textContent = "还没有绑过的卡";
+            all.appendChild(em2);
+        }
+        cards.forEach(function(x){
+            var row = d.createElement("div"); row.className = "ipe-bind-cardrow";
+            row.style.cssText = "display:flex;align-items:center;gap:8px;padding:7px 2px;border-bottom:1px solid rgba(128,128,128,.22);min-width:0";
+            var tx = d.createElement("span"); tx.style.cssText = "flex:1 1 auto;min-width:0;overflow-wrap:anywhere;text-align:left;font-size:12.5px;line-height:1.5";
+            var n = ipeBindCount(x.c), name = x.c.label || x.key;
+            tx.textContent = (x.key === key ? "▸ " : "") + name + (x.c.on ? "" : "（停着）") + " · 「" + x.c.preset + "」" + (n ? " · 点名 " + n + " 条" : "");
+            var b = ipeBindRowBtn(d, panel, "ipe-bind-forget", "解绑");
+            b.setAttribute("data-key", x.key); b.setAttribute("data-name", name);
+            b.title = "把这张卡记的预设和条目都删掉";
+            row.appendChild(tx); row.appendChild(b); all.appendChild(row);
+        });
+    });
+}
+/* 挑条目：这套预设的全部条目列出来，勾上的 = 点名。壳子借放大编辑框那个弹层（跟盲盒的挑选一样） */
+function ipeBindPickerOpen() {
+    var key = ipeAnchorCardKey(), conf = ipeBindOnConf(key), st = ipeBindRead();
+    if (!conf || !st.ok) return false;
+    var d = ipeRootDocument(), ent = conf.entries[st.preset] || {}, sel = {};
+    Object.keys(ent).forEach(function(id){ sel[id] = true; });
+    var ta = d.createElement("textarea");
+    ipeZoomOpen(ta);
+    var ov = d.getElementById("ipe-zoom-overlay"); if (!ov) return false;
+    ov.__ipeZid = "ipe-bind-pick";
+    var big = ov.querySelector(".ipe-zoom-ta"), count = ov.querySelector(".ipe-zoom-count");
+    var cp = ov.querySelector(".ipe-zoom-copy"), clr = ov.querySelector(".ipe-zoom-clear"), title = ov.querySelector(".ipe-zoom-title");
+    if (cp) cp.style.display = "none"; if (clr) clr.style.display = "none";
+    big.style.display = "none";
+    if (title) title.textContent = "🎛 点名条目 · 「" + st.preset + "」";
+    var bar = d.createElement("div"); bar.className = "ipe-bind-bar";
+    bar.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 12px 0;flex:0 0 auto";
+    var find = d.createElement("input"); find.type = "search"; find.className = "ipe-bind-find"; find.placeholder = "搜条目名";
+    find.style.cssText = "flex:1 1 120px;min-width:0;font-size:16px;padding:6px 10px;border-radius:8px;border:1px solid rgba(128,128,128,.4);background:transparent;color:inherit;font-family:inherit;box-sizing:border-box";   // 16px：iPhone 上点进去不会放大页面
+    bar.appendChild(find);
+    var tip = d.createElement("div"); tip.style.cssText = "margin:8px 12px 0;font-size:12px;opacity:.7;flex:0 0 auto;line-height:1.5";
+    tip.textContent = "勾上的 = 跟着这张卡。记的是它现在的开 / 关；以后在酒馆里再拨它，这张卡跟着记。";
+    var list = d.createElement("div"); list.className = "ipe-bind-picklist";
+    list.style.cssText = "flex:1 1 auto;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;margin:8px 12px 12px;font-size:14px;line-height:1.5";
+    big.parentNode.insertBefore(bar, big); big.parentNode.insertBefore(tip, big); big.parentNode.insertBefore(list, big);
+    var rows = [];
+    st.list.forEach(function(it){
+        var lab = d.createElement("label"); lab.className = "ipe-bind-item";
+        lab.style.cssText = "display:flex;align-items:flex-start;gap:8px;padding:8px 2px;border-bottom:1px solid rgba(128,128,128,.22);cursor:pointer;margin:0";
+        var c = d.createElement("input"); c.type = "checkbox"; c.setAttribute("data-id", it.id); c.checked = !!sel[it.id];
+        c.style.cssText = "flex:0 0 auto;width:20px;height:20px;margin:1px 0 0";
+        var tx = d.createElement("span"); tx.style.cssText = "flex:1 1 auto;min-width:0;overflow-wrap:anywhere"; tx.textContent = it.name || it.id;
+        var tag = d.createElement("span"); tag.style.cssText = "flex:0 0 auto;font-size:12px;opacity:.65;white-space:nowrap"; tag.textContent = it.on ? "现在开着" : "现在关着";
+        lab.appendChild(c); lab.appendChild(tx); lab.appendChild(tag); list.appendChild(lab);
+        rows.push({ id: it.id, name: String(it.name || "").toLowerCase(), el: lab });
+    });
+    if (!rows.length) { var em = d.createElement("div"); em.style.cssText = "opacity:.7;padding:12px 2px"; em.textContent = "这套预设里没有条目。"; list.appendChild(em); }
+    function upd() {
+        var n = 0; rows.forEach(function(r){ if (sel[r.id]) n++; });
+        if (count) { count.style.display = ""; count.textContent = "点了 " + n + " / 共 " + rows.length; }
+    }
+    find.addEventListener("input", function(){
+        var kw = String(find.value || "").trim().toLowerCase();
+        rows.forEach(function(r){ r.el.style.display = (!kw || r.name.indexOf(kw) >= 0) ? "flex" : "none"; });
+    });
+    list.addEventListener("change", function(ev){
+        var t = ev.target; if (!t || t.type !== "checkbox") return;
+        var id = t.getAttribute("data-id"); if (t.checked) sel[id] = true; else delete sel[id];
+        upd();
+    });
+    ta.addEventListener("change", function(){   // 关弹层时补发的那一下：存
+        var r = ipeBindName(rows.filter(function(x){ return !!sel[x.id]; }).map(function(x){ return x.id; }));
+        if (r && (r.add || r.del)) ipeBindSay("点名改好了：这张卡在「" + st.preset + "」下管着 " + r.n + " 条" + (r.add ? "（新点了 " + r.add + " 条）" : "") + (r.del ? "（放掉 " + r.del + " 条）" : ""), "#6ec577");
+        ipeBindRefreshUI();
+    });
+    upd();
+    return true;
+}
+/* 挂到酒馆的事件上 */
+function ipeBindInstall() {
+    var c = ctx();
+    if (!c.eventSource || !c.event_types) return false;
+    var T = c.event_types;
+    function on(name, fn) { if (T[name]) c.eventSource.on(T[name], fn); }
+    on("CHAT_CHANGED", function(){ try { ipeBindOnChat(); } catch(e) {} });
+    on("OAI_PRESET_CHANGED_BEFORE", function(){ ipeBindLoading = Date.now(); });
+    on("OAI_PRESET_CHANGED_AFTER", function(){ try { ipeBindOnPresetLoaded(); } catch(e) {} });
+    on("SETTINGS_UPDATED", function(){ try { ipeBindScan(); } catch(e) {} });
+    on("PRESET_RENAMED", function(ev){ try { ipeBindRenamed(ev); } catch(e) {} });
+    try {
+        ipeRootDocument().addEventListener("click", function(ev){   // 点了酒馆条目列表上的开关：马上对一遍（酒馆存设置要等一秒多）
+            var t = ev.target;
+            if (!ipeBindSeen || !t || !t.closest || !t.closest(".prompt-manager-toggle-action")) return;
+            setTimeout(function(){ try { ipeBindScan(); } catch(e) {} }, 0);
+        }, true);
+    } catch(e) {}
+    return true;
+}
+
+/* ============================================================
    🧷 人物锁（2.20.0 起；2.22.0 只锁长相）
    老路：角色锚点整段交给副 AI，由它"按锚点校准外貌"后改写进 Description。
    副 AI 每次措辞都不一样——今天 short black hair，明天 dark cropped hair，
@@ -8258,6 +8860,7 @@ function ipeDiagReport() {
             + "｜本卡长期指令：" + (ord.trim() ? ord.trim().length + " 字" : "没写");
     });
     line("NPC库", function(){ return ipeNpcDiag(); });
+    line("预设绑卡", function(){ return ipeBindDiag(); });
     line("生图开关", function(){ return "自动提取 " + onoff(c.enabled) + "｜自动注入 " + onoff(c.autoInject) + "｜开场白也出图 " + onoff(c.imgAutoGreeting !== false) + "｜分层提取 " + onoff(ipeImgLayeredOn()); });
     line("生图进度", function(){
         return (currentIdx >= 0 ? "盯着" + ipeFloorLabel(currentIdx + 1) : "还没定位楼（按钮会盯最后一条 AI 楼）")
@@ -8746,9 +9349,10 @@ function createUI() {
     createDrawer();
     ipeArrangeUI();
     bindAll();
+    try { ipeBindInstall(); } catch(eBi) {}   // 2.52.0 🎛 预设绑卡：盯酒馆换聊天 / 换预设 / 存设置
     setTimeout(function(){ ipeRefreshApiProfileEditors(); ipeRefreshSystemPromptEditors(); ipeRefreshTemplateEditors(); ipeRefreshAnchorEditors(); ipeRefreshRuleEditors(); ipeSetStopButtonsState(!!ipeAbortController); try { ipeImgBindLayerUI(); ipeImgRefreshLayerUI(); } catch(eL) {} try { ipeInstallZoomButtons(); } catch(eZ) {} try { ipeRefreshSuppPresets(); } catch(eS) {} try { ipeInstallMesButtonsObserver(); ipeInstallMesButtons(); } catch(eM) {} }, 120);
     setTimeout(function(){ try { ipeInstallZoomButtons(); } catch(eZ) {} }, 2500);   // 抽屉晚到也补上
-    setTimeout(function(){ ipeSetActiveTab(cfg().activeTab || "image"); ipeLedgerSync(); ipeLedgerInstallInlineObserver(); ipeLedgerInstallFloorWatch(); }, 160);
+    setTimeout(function(){ ipeSetActiveTab(cfg().activeTab || "image"); ipeLedgerSync(); ipeLedgerInstallInlineObserver(); ipeLedgerInstallFloorWatch(); try { if (ipeAnchorCardKey()) ipeBindOnChat(); } catch(eBc) {} }, 160);
 }
 
 function ipeForcePanelVisible() {
@@ -9210,6 +9814,7 @@ function createPanel() {
     h += '<div class="ipe-tabs">'
        + '<button type="button" class="ipe-tab" data-ipe-tabbtn="image">\uD83C\uDFA8 生图</button>'
        + '<button type="button" class="ipe-tab" data-ipe-tabbtn="ledger">\uD83D\uDCCB 挂账</button>'
+       + '<button type="button" class="ipe-tab" data-ipe-tabbtn="bind"><span class="ipe-tab-fallback" style="font-size:13px">预设</span></button>'   // 页签的字是样式表画的；酒馆有时还拿着旧样式表，那时靠这个 span 顶上（新样式表会把它藏掉）
        + '</div>';
     h += '<div class="ipe-sections">';
 
@@ -9568,6 +10173,7 @@ function createPanel() {
             '<div class="ipe-hint">不占楼层、不进聊天记录，一轮一换。</div>'+
         '</div></details>',
         "ledger");
+    h += secHTML("bind", "\uD83C\uDF9B 预设绑卡", false, "", "bind");   // 2.52.0 第三页：里面的东西由 ipeBindArrange 搭
 
     h += '</div><div class="ipe-footer">by ' + IPE_CREDITS + ' \u00B7 v' + IPE_VERSION + '</div>';
     panel.innerHTML = h;
@@ -9635,6 +10241,7 @@ function ipeArrangeUI() {
     });
     ipeArrangeLedgerDesk();
     ipeArrangeImageLayout();   // 2.29.0 生图页也按「多久用一次」归组
+    try { ipeBindArrange(); } catch(eBd) {}   // 2.52.0 第三页「预设绑卡」
     try { ipeGachaBindFocus(); ipeGachaRefreshUI(); } catch(eGa) {}   // 2.50.0
     var state = ipeFoldStates();
     d.querySelectorAll("#ipe-panel .ipe-section").forEach(function(section){
@@ -9806,7 +10413,7 @@ function ipeArrangeImageLayout() {
         }
         // 顺序：工作台 → 这张卡 → 画风与规则 → 连接 → 备份
         ["preview", "anchors", "template", "system", "rules", "api", "backup"].forEach(function(k){ var b = box(k); if (b) root.appendChild(b); });
-        if (panel) { var led = q("#ipe-section-ledger"); if (led) root.appendChild(led); }
+        if (panel) { var led = q("#ipe-section-ledger"); if (led) root.appendChild(led); var bnd = q("#ipe-section-bind"); if (bnd) root.appendChild(bnd); }   // 2.52.0 第三页排在最后
         ipeUiTitle(box("anchors"), "这张卡 · 角色锚点");
         ipeUiTitle(box("api"), "API 配置 · 副 AI 连接");
     });
@@ -9945,6 +10552,7 @@ function createDrawer() {
     h += '<div class="ipe-tabs" style="margin:8px 0">'
        + '<button type="button" class="ipe-tab" data-ipe-tabbtn="image">\uD83C\uDFA8 生图</button>'
        + '<button type="button" class="ipe-tab" data-ipe-tabbtn="ledger">\uD83D\uDCCB 挂账</button>'
+       + '<button type="button" class="ipe-tab" data-ipe-tabbtn="bind"><span class="ipe-tab-fallback" style="font-size:13px">预设</span></button>'   // 页签的字是样式表画的；酒馆有时还拿着旧样式表，那时靠这个 span 顶上（新样式表会把它藏掉）
        + '</div>';
     h += '<div style="margin:0 0 8px;display:flex;justify-content:flex-end"><input type="button" id="iped-diag-open" class="menu_button" value="🩺 体检" title="现在的状态 + 最近发生了什么。出了问题点这里，复制发给人看"></div>';
     h += '<div data-ipe-tab="image">';
@@ -10154,6 +10762,7 @@ function createDrawer() {
     h += '<small style="color:#888">不占楼层、不进聊天记录，一轮一换。</small>';
     h += '</div></details>';
     h += '</div>';
+    h += '<div data-ipe-tab="bind"></div>';   // 2.52.0 第三页
     h += '<div style="margin-top:8px;color:#666;font-size:11px;text-align:right">by ' + IPE_CREDITS + '</div></div></div></div>';
 
     var jq = null;
