@@ -612,7 +612,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
             '第三颗页签的字写在样式表里（页签的字都是样式表画的，漏了就是一颗空白按钮）');
         const host52 = { ipe: d.querySelector('#ipe-section-bind'), iped: d.querySelector('#ipe-drawer [data-ipe-tab="bind"]') };
         for (const prefix of ['ipe', 'iped']) {
-            check(!!host52[prefix] && ['on', 'card', 'preset', 'list', 'pick', 'status', 'all', 'adopt'].every(k => host52[prefix].querySelector('#' + prefix + '-bind-' + k)), prefix + ' 第三页控件齐全，都在第三页里');
+            check(!!host52[prefix] && ['on', 'card', 'preset', 'sum', 'pick', 'status', 'all', 'adopt'].every(k => host52[prefix].querySelector('#' + prefix + '-bind-' + k)), prefix + ' 第三页控件齐全，都在第三页里');
         }
         w.ui.ipeSetActiveTab('bind');
         check(host52.ipe.style.display !== 'none' && host52.iped.style.display !== 'none' && panel.querySelector('#ipe-section-ledger').style.display === 'none' && drawer.querySelector('[data-ipe-tab="image"]').style.display === 'none'
@@ -627,20 +627,21 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
         check(d.querySelector('#ipe-bind-on').checked && /这张卡的预设：「甲」/.test(d.querySelector('#ipe-bind-preset').textContent) && d.querySelector('#ipe-bind-preset').textContent === d.querySelector('#iped-bind-preset').textContent
             && d.querySelector('#ipe-bind-status').textContent === d.querySelector('#iped-bind-status').textContent && /绑上了/.test(d.querySelector('#ipe-bind-status').textContent), '在抽屉里打开开关：小面板那边的开关、预设那行、状态行一起变');
         os52.prompt_order[0].order[1].enabled = false; w.eval('ipeBindScan')();
-        const row52 = prefix => { const r = d.querySelector('#' + prefix + '-bind-list .ipe-bind-row'); return r ? r.querySelector('span').textContent + (r.querySelector('input[type="checkbox"]').checked ? ':开' : ':关') : ''; };
-        check(row52('ipe') === '文风:关' && row52('iped') === '文风:关', '在酒馆里关了一条：两处入口的列表都多出这一条');
-        const x52 = { ipe: d.querySelector('#ipe-bind-list .ipe-bind-x'), iped: d.querySelector('#iped-bind-list .ipe-bind-x') };
-        check(x52.ipe.tagName === 'BUTTON' && x52.ipe.classList.contains('ipe-btn') && x52.iped.tagName === 'INPUT' && x52.iped.classList.contains('menu_button') && x52.iped.value === '不管了', '「不管了」：小面板是面板的按钮，抽屉是酒馆的按钮');
-        const box52 = d.querySelector('#iped-bind-list input[type="checkbox"]'); box52.checked = true; box52.dispatchEvent(new w.Event('change', { bubbles: true }));
-        check(os52.prompt_order[0].order[1].enabled === true && row52('ipe') === '文风:开', '在抽屉的列表上勾一下：酒馆那条真的开了，小面板的列表跟着变');
-        d.querySelector('#ipe-bind-list .ipe-bind-x').click();
-        check(row52('ipe') === '' && row52('iped') === '' && /还没点名/.test(d.querySelector('#iped-bind-list').textContent), '在小面板点「不管了」：两边列表都清掉');
-        d.querySelector('#iped-bind-pick').click();
+        const sum52 = prefix => d.querySelector('#' + prefix + '-bind-sum').textContent;
+        check(/这套预设 2 条：开着 1 条、关着 1 条/.test(sum52('ipe')) && sum52('ipe') === sum52('iped'), '在酒馆里关了一条：两处入口的小结都跟着变（开着 1 条、关着 1 条）');
+        check(!d.querySelector('#ipe-bind-list') && !d.querySelector('#iped-bind-list') && !d.querySelector('.ipe-bind-x'), '2.53.0 两处入口都不再单独列一份「点了名的条目」');
+        const pk52 = { ipe: d.querySelector('#ipe-bind-pick'), iped: d.querySelector('#iped-bind-pick') };
+        check(pk52.ipe.tagName === 'BUTTON' && pk52.ipe.classList.contains('ipe-btn') && pk52.ipe.textContent === '☑ 条目开关' && pk52.iped.tagName === 'INPUT' && pk52.iped.classList.contains('menu_button') && pk52.iped.value === '☑ 条目开关', '「☑ 条目开关」：小面板是面板的按钮，抽屉是酒馆的按钮');
+        pk52.iped.click();
         const ov52 = d.getElementById('ipe-zoom-overlay');
-        check(!!ov52 && ov52.querySelectorAll('.ipe-bind-item').length === 2 && ov52.querySelector('.ipe-zoom-ta').style.display === 'none', '抽屉里点「＋ 点名条目」：弹层列出两条');
+        const box52 = () => [...ov52.querySelectorAll('.ipe-bind-item input[type="checkbox"]')];
+        check(!!ov52 && ov52.querySelectorAll('.ipe-bind-item').length === 2 && ov52.querySelector('.ipe-zoom-ta').style.display === 'none' && box52().map(c => (c.checked ? 1 : 0)).join('') === '10', '抽屉里点「☑ 条目开关」：弹层列出两条，勾 = 这条现在开着');
+        box52()[1].checked = true; box52()[1].dispatchEvent(new w.Event('change', { bubbles: true }));
+        check(os52.prompt_order[0].order[1].enabled === true && /开着 2 \/ 共 2/.test(ov52.querySelector('.ipe-zoom-count').textContent), '在弹层里勾一下：酒馆那条真的开了，右上角的数当场变');
         const lamp52 = [...ov52.querySelectorAll('.ipe-bind-item .ipe-bind-lamp')];
-        check(lamp52.length === 2 && lamp52.every(l => l.getAttribute('data-on') === '1' && l.textContent === '开' && /border-radius/.test(l.getAttribute('style')) && /63, ?164, ?87|#3fa457/i.test(l.getAttribute('style')) && l.children.length === 2), '2.52.1 弹层里的开关状态是一盏带框的小灯（框 + 点 + 一个字），样式写在元素自己身上，不靠样式表');
-        w.ui.ipeZoomClose();
+        check(lamp52.length === 2 && lamp52.every(l => l.getAttribute('data-on') === '1' && l.textContent === '开' && /border-radius/.test(l.getAttribute('style')) && /63, ?164, ?87|#3fa457/i.test(l.getAttribute('style')) && l.children.length === 2), '弹层里每条右边是一盏带框的小灯（框 + 点 + 一个字），勾一下当场跟着变；样式写在元素自己身上，不靠样式表');
+        ov52.querySelector('.ipe-zoom-close').click();   // 点「完成」
+        check(!d.getElementById('ipe-zoom-overlay') && /开着 2 条、关着 0 条/.test(sum52('ipe')) && sum52('ipe') === sum52('iped') && /改了 1 条/.test(d.querySelector('#ipe-bind-status').textContent) && d.querySelector('#ipe-bind-status').textContent === d.querySelector('#iped-bind-status').textContent, '关掉弹层：两处入口的小结和状态行一起变');
         check(requests === 0, '第三页的操作一次副 AI 请求都不发');
         console.log('通过 ' + count + ' 项');
     } finally { w.close(); }

@@ -4531,7 +4531,7 @@ await (async () => {
     }
 })();
 
-console.log("\n【91】 🎛 预设绑卡（2.52.0）：酒馆的预设和条目开关是全局一份，换卡不跟着换。第三页绑上以后跟卡走：进绑了的卡自动换成它的预设；条目只管点了名的；在绑了的卡上换预设、开关条目自动记；没绑的卡什么都不动");
+console.log("\n【91】 🎛 预设绑卡（2.52.0；2.53.0 整张单子都记）：酒馆的预设和条目开关是全局一份，换卡不跟着换。第三页绑上以后跟卡走：进绑了的卡自动换成它的预设，整张开关单子照着摆回去；要改在「☑ 条目开关」弹层里勾（勾上 = 开着）或者在酒馆里拨，自动记；没绑的卡什么都不动");
 await (async () => {
     const wait = ms => new Promise(r => setTimeout(r, ms));
     const until = async (fn, ms) => { const end = Date.now() + (ms || 8000); while (Date.now() < end) { if (fn()) return true; await wait(20); } return !!fn(); };
@@ -4589,7 +4589,8 @@ await (async () => {
     const settle = () => E("ipeBindQueue");
     const enter = async (i, group) => { tavern.characterId = i; tavern.groupId = group || null; await tavern.eventSource.emit("CHAT_CHANGED"); await settle(); };
     const note = () => d.querySelector("#ipe-bind-status").textContent;
-    const rowsText = () => Array.from(d.querySelectorAll("#ipe-bind-list .ipe-bind-row")).map(r => r.querySelector("span").textContent + ":" + (r.querySelector("input").checked ? "开" : "关")).join("|");
+    const rec = (card, preset) => JSON.stringify((map()[card].entries || {})[preset]);
+    const sum = () => d.querySelector("#ipe-bind-sum").textContent;
     const notices = () => Array.from(d.querySelectorAll(".ipe-notice")).map(n => n.textContent).join("\n");
     const tick = el => { el.checked = !el.checked; el.dispatchEvent(new w.Event("change", { bubbles: true })); };
     // 插件启动后会自己进一次当前这张卡（页面重载时聊天已经开着，等不到换聊天事件）：等它跑完再开始，免得跟下面的步骤抢
@@ -4601,7 +4602,8 @@ await (async () => {
     d.querySelector('#ipe-panel [data-ipe-tabbtn="bind"]').click();
     ok(st.activeTab === "bind" && d.querySelector("#ipe-section-bind").style.display !== "none" && d.querySelector("#ipe-section-ledger").style.display === "none" && d.querySelector("#ipe-section-preview").style.display === "none",
         "点「预设」：第三页露出来，生图、挂账两页收起，记住停在这页");
-    ok(d.querySelector("#ipe-bind-on") && d.querySelector("#ipe-bind-list") && d.querySelector("#ipe-bind-pick") && d.querySelector("#ipe-bind-all"), "页面上有：开关、点名的条目、挑条目的按钮、绑过的卡");
+    ok(d.querySelector("#ipe-bind-on") && d.querySelector("#ipe-bind-sum") && d.querySelector("#ipe-bind-pick") && d.querySelector("#ipe-bind-all"), "页面上有：开关、条目那行小结、「☑ 条目开关」按钮、绑过的卡");
+    ok(!d.querySelector("#ipe-bind-list") && !d.querySelector(".ipe-bind-x") && d.querySelector("#ipe-bind-pick").textContent === "☑ 条目开关" && !/点名/.test(d.querySelector("#ipe-section-bind").textContent), "2.53.0 页面上不再单独列一份「点了名的条目」，也没有「不管了」「点名」这些说法：条目都在弹层里勾");
     ok(/现在这张卡：苑无忧/.test(d.querySelector("#ipe-bind-card").textContent) && /酒馆现在用的预设：「甲」/.test(d.querySelector("#ipe-bind-preset").textContent), "没绑的时候：告诉你现在是哪张卡、酒馆用着哪套预设",
         d.querySelector("#ipe-bind-preset").textContent);
 
@@ -4613,113 +4615,159 @@ await (async () => {
     ok(!st.presetBindJson && saves === 0, "没绑的卡上拨条目：不记");
     await fp.toggle("u2", false);
 
-    // 绑上
+    // 绑上：整张单子照现在的样子记
+    const A0 = '{"main":1,"nsfw":1,"u1":1,"u2":0,"u3":1,"chatHistory":1}';
     tick(d.querySelector("#ipe-bind-on"));
     ok(map()["char:yuan.png"] && map()["char:yuan.png"].on === true && map()["char:yuan.png"].preset === "甲" && map()["char:yuan.png"].label === "苑无忧", "打开开关：现在的预设「甲」记到这张卡上（按头像认卡）", st.presetBindJson);
+    eq(rec("char:yuan.png", "甲"), A0, "2.53.0 打开开关：这套预设每一条现在开着还是关着，整张单子都记下（不是只记点了名的几条）");
     ok(fp.all() === "111011" && fp.pm.selects.length === 0, "打开开关只是记，不去动酒馆");
-    ok(/绑上了/.test(note()) && /这张卡的预设：「甲」/.test(d.querySelector("#ipe-bind-preset").textContent) && /还没点名/.test(d.querySelector("#ipe-bind-list").textContent), "页面跟着变：绑着「甲」，还没点名条目", note());
+    ok(/绑上了/.test(note()) && /6 条条目的开关/.test(note()) && /这张卡的预设：「甲」/.test(d.querySelector("#ipe-bind-preset").textContent) && /这套预设 6 条：开着 5 条、关着 1 条/.test(sum()), "页面跟着变：绑着「甲」，小结写着几条开、几条关", note() + " / " + sum());
 
-    // 改了自动记：拨一条 → 点上名
+    // 改了自动记：在酒馆里拨一条
     await fp.toggle("u1", false);
-    eq(JSON.stringify(map()["char:yuan.png"].entries), JSON.stringify({ "甲": { u1: { e: false, n: "文风·白描" } } }), "在绑了的卡上关掉一条：这条自动点上名，记成「关」；别的条目一条没记");
-    ok(/记到「苑无忧」上了：文风·白描 关/.test(note()) && rowsText() === "文风·白描:关", "状态行说记了哪条，页面列表里出现这一条", note() + " / " + rowsText());
+    eq(rec("char:yuan.png", "甲"), '{"main":1,"nsfw":1,"u1":0,"u2":0,"u3":1,"chatHistory":1}', "在绑了的卡上关掉一条：这张卡的单子跟着记成「关」");
+    ok(/记到「苑无忧」上了：文风·白描 关/.test(note()) && /开着 4 条、关着 2 条/.test(sum()), "状态行说记了哪条，小结的数跟着变", note() + " / " + sum());
     // 点酒馆条目列表上的开关：不等酒馆存设置（要一秒多），点完马上记
     const pmBtn = d.createElement("span"); pmBtn.className = "prompt-manager-toggle-action"; d.body.appendChild(pmBtn);
     fp.os.prompt_order[1].order.find(o => o.identifier === "u3").enabled = false;
     pmBtn.click();
-    ok(await until(() => map()["char:yuan.png"].entries["甲"].u3), "点了酒馆条目列表上的开关：不等酒馆存设置，马上记下");
-    ok(map()["char:yuan.png"].entries["甲"].u3.e === false && rowsText() === "文风·白描:关|防抢话:关", "记的是「关」，列表按预设里的顺序排", rowsText());
+    ok(await until(() => map()["char:yuan.png"].entries["甲"].u3 === 0), "点了酒馆条目列表上的开关：不等酒馆存设置，马上记下");
+    const A1 = '{"main":1,"nsfw":1,"u1":0,"u2":0,"u3":0,"chatHistory":1}';
+    eq(rec("char:yuan.png", "甲"), A1, "记的是「关」，别的条目原样");
     const savesAfter = saves; await tavern.eventSource.emit("SETTINGS_UPDATED");
     ok(saves === savesAfter, "酒馆再存设置、条目没变：不重复记、不多存");
+    // 在酒馆里给这套预设新写了一条：这张卡的单子也补上它
+    fp.os.prompts.push({ identifier: "n1", name: "新写的一条" }); fp.os.prompt_order[1].order.push({ identifier: "n1", enabled: true });
+    await tavern.eventSource.emit("SETTINGS_UPDATED");
+    eq(rec("char:yuan.png", "甲"), '{"main":1,"nsfw":1,"u1":0,"u2":0,"u3":0,"chatHistory":1,"n1":1}', "在酒馆里新写了一条：这张卡的单子补记上它（记的是整张单子，不只是拨过的那几条）");
+    fp.os.prompts.pop(); fp.os.prompt_order[1].order.pop();
+    await fp.toggle("u2", true); await fp.toggle("u2", false);
+    eq(rec("char:yuan.png", "甲"), A1, "又把它删了：下次记的时候从单子里清掉");
 
     // 换到没绑的卡：保持上一张卡的样子；在那儿怎么折腾都不记
     await enter(1);
     ok(fp.pm.selects.length === 0 && fp.all() === "110001", "换到没绑的卡：预设和条目保持上一张卡留下的样子");
+    // 没绑的卡上拨了两条这张卡从来没碰过的（主提示、文风·华丽）：回到绑了的卡，整张单子都摆回去
+    await fp.toggle("main", false); await fp.toggle("u2", true);
+    eq(rec("char:yuan.png", "甲"), A1, "没绑的卡上拨条目：哪张卡都不记");
+    fp.pm.selects.length = 0;
+    await enter(0);
+    ok(fp.pm.selects.length === 0 && fp.all() === "110001", "2.53.0 回到绑了的卡（预设没变）：在别处被拨过的条目，哪怕在这张卡上从没动过，也照这张卡记的摆回去", fp.all());
+    ok(/🎛「苑无忧」：预设「甲」，2 条开关照这张卡记的摆回去了/.test(note()), "状态行说摆回去几条", note());
+    await enter(1);
     await fp.userSelect("乙"); await fp.toggle("k2", true);
-    ok(Object.keys(map()).length === 1 && JSON.stringify(Object.keys(map()["char:yuan.png"].entries["甲"])) === '["u1","u3"]' && map()["char:yuan.png"].preset === "甲", "没绑的卡上换预设、拨条目：哪张卡都不记");
+    ok(Object.keys(map()).length === 1 && rec("char:yuan.png", "甲") === A1 && Object.keys(map()["char:yuan.png"].entries).join() === "甲" && map()["char:yuan.png"].preset === "甲", "没绑的卡上换预设、拨条目：哪张卡都不记");
 
-    // 回到绑了的卡：预设换回来，点过名的摆回去，别的照预设文件原样
+    // 回到绑了的卡：预设换回来，整张单子摆回去
     fp.pm.selects.length = 0;
     await enter(0);
     ok(fp.pm.selects.join() === "甲" && fp.pm.getSelectedPresetName() === "甲", "回到绑了的卡：预设自动换回「甲」");
-    eq(fp.all(), "110001", "预设文件里 u1、u3 是开的（没点保存）：点过名的两条照着这张卡记的关上，没点名的照预设文件原样不碰");
-    ok(/🎛「苑无忧」：预设换成「甲」，点过名的 2 条摆回去了/.test(note()) && /预设跟卡/.test(notices()), "状态行 + 弹一张小卡：换了哪套、摆回去几条", note());
-    ok(map()["char:yuan.png"].preset === "甲" && Object.keys(map()["char:yuan.png"].entries).join() === "甲" && Object.keys(map()["char:yuan.png"].entries["甲"]).join() === "u1,u3", "插件自己换预设、拨条目的那一下，不会被当成你改的记进去");
+    eq(fp.all(), "110001", "预设文件里 u1、u3 是开的（没点保存）：照着这张卡记的关上");
+    ok(/🎛「苑无忧」：预设换成「甲」，2 条开关照这张卡记的摆回去了/.test(note()) && /预设跟卡/.test(notices()), "状态行 + 弹一张小卡：换了哪套、摆回去几条", note());
+    ok(map()["char:yuan.png"].preset === "甲" && Object.keys(map()["char:yuan.png"].entries).join() === "甲" && rec("char:yuan.png", "甲") === A1, "插件自己换预设、拨条目的那一下，不会被当成你改的记进去");
     // 同一张卡再进一次（换聊天文件 / 页面重载）：没什么要动的，不弹卡
-    const nBefore = d.querySelectorAll(".ipe-notice").length; fp.pm.selects.length = 0;
+    const nBefore = d.querySelectorAll(".ipe-notice").length; fp.pm.selects.length = 0; const savesBefore = saves;
     await enter(0);
-    ok(fp.pm.selects.length === 0 && d.querySelectorAll(".ipe-notice").length === nBefore && /没什么要动的/.test(note()), "已经是这张卡的样子：不换、不拨、不弹卡", note());
+    ok(fp.pm.selects.length === 0 && d.querySelectorAll(".ipe-notice").length === nBefore && /没什么要动的/.test(note()) && saves === savesBefore, "已经是这张卡的样子：不换、不拨、不弹卡、设置一次都不多存", note());
 
-    // 在绑了的卡上换预设：自动记成新的；一整套条目跟着变不算「改条目」
+    // 在绑了的卡上换预设：自动记成新的；这张卡在新的那套下没记过单子，就照载入的样子记一份
     await fp.userSelect("乙");
-    ok(map()["char:yuan.png"].preset === "乙" && !map()["char:yuan.png"].entries["乙"] && Object.keys(map()["char:yuan.png"].entries["甲"]).join() === "u1,u3", "在绑了的卡上换成「乙」：这张卡的预设自动记成「乙」；换预设带来的一大片开关变化不算点名", st.presetBindJson);
-    ok(/「苑无忧」的预设记成「乙」了/.test(note()) && /在别的预设下也点过名：「甲」2 条/.test(d.querySelector("#ipe-bind-preset").textContent), "状态行说记成了「乙」；页面提一句「甲」下还记着 2 条", note());
+    ok(map()["char:yuan.png"].preset === "乙" && rec("char:yuan.png", "乙") === '{"main":1,"nsfw":0,"k1":1,"k2":0,"chatHistory":1}' && rec("char:yuan.png", "甲") === A1, "在绑了的卡上换成「乙」：这张卡的预设自动记成「乙」，「乙」的单子照预设文件载入的样子记；「甲」那份原样留着", st.presetBindJson);
+    ok(/「苑无忧」的预设记成「乙」了/.test(note()) && /在别的预设下也记过一份：「甲」/.test(d.querySelector("#ipe-bind-preset").textContent) && /这套预设 5 条：开着 3 条、关着 2 条/.test(sum()), "状态行说记成了「乙」；页面提一句「甲」下还记着一份", note());
     await fp.toggle("k2", true);
-    ok(map()["char:yuan.png"].entries["乙"].k2.e === true && Object.keys(map()["char:yuan.png"].entries["甲"]).join() === "u1,u3", "「乙」下拨的条目记在「乙」名下，跟「甲」的分开（main / nsfw 这种每套都有的 id 不会串）");
-    // 换回「甲」：在「甲」下点过名的重新摆好
+    ok(map()["char:yuan.png"].entries["乙"].k2 === 1 && rec("char:yuan.png", "甲") === A1, "「乙」下拨的条目记在「乙」名下，跟「甲」的分开（main / nsfw 这种每套都有的 id 不会串）");
+    // 换回「甲」：「甲」下记的单子重新摆好
     await fp.userSelect("甲");
-    ok(map()["char:yuan.png"].preset === "甲" && fp.all() === "110001" && /点过名的 2 条照着摆回去了/.test(note()), "手动换回「甲」：记回「甲」，这套下点过名的两条照着摆回去", note() + " " + fp.all());
-    // 同名导入覆盖（预设名没变，整套重新载入）：不把一大片差别当成点名
+    ok(map()["char:yuan.png"].preset === "甲" && fp.all() === "110001" && /2 条开关照这张卡记的摆回去了/.test(note()), "手动换回「甲」：记回「甲」，这套下记的单子照着摆回去", note() + " " + fp.all());
+    // 同名导入覆盖（预设名没变，整套重新载入，还多了一条）：记过的照这张卡摆回去；新添的那条不去动它，按它的样子补记
+    fp.store["甲"] = [["main", "主提示", false], ["nsfw", "辅助提示", false], ["u1", "文风·白描", true], ["u2", "文风·华丽", true], ["u3", "防抢话", true], ["u9", "新添的一条", true], ["chatHistory", "聊天记录", true]];
+    await fp.userSelect("甲");
+    ok(fp.all() === "1100011" && rec("char:yuan.png", "甲") === '{"main":1,"nsfw":1,"u1":0,"u2":0,"u3":0,"u9":1,"chatHistory":1}', "同名预设重新载入（导入覆盖）：记过的 6 条照这张卡摆回去（一大片差别不会被当成你改的）；新添的一条保持载入的样子并补记", fp.all() + " " + rec("char:yuan.png", "甲"));
+    // 再导入一份没有那一条的：别的都没变，只是单子里多出一条预设里已经没有的——清掉
     fp.store["甲"] = [["main", "主提示", false], ["nsfw", "辅助提示", false], ["u1", "文风·白描", true], ["u2", "文风·华丽", true], ["u3", "防抢话", true], ["chatHistory", "聊天记录", true]];
     await fp.userSelect("甲");
-    ok(Object.keys(map()["char:yuan.png"].entries["甲"]).join() === "u1,u3" && fp.all() === "000101", "同名预设重新载入（导入覆盖）：变了的一大片不算点名，点过名的两条照旧摆回去", fp.all() + " " + st.presetBindJson);
+    ok(fp.all() === "110001" && rec("char:yuan.png", "甲") === A1, "预设里没有了的那一条：从这张卡的单子里清掉", fp.all() + " " + rec("char:yuan.png", "甲"));
     // 载入到一半（内容已经换了、酒馆还没说「载入完」）正好撞上一次存设置：这时候对出来的一大片差别不能记
     fp.store["甲"] = [["main", "主提示", true], ["nsfw", "辅助提示", true], ["u1", "文风·白描", true], ["u2", "文风·华丽", false], ["u3", "防抢话", true], ["chatHistory", "聊天记录", false]];
     fp.pm.midLoad = () => tavern.eventSource.emit("SETTINGS_UPDATED");
     await fp.userSelect("甲");
     fp.pm.midLoad = null;
-    ok(Object.keys(map()["char:yuan.png"].entries["甲"]).join() === "u1,u3" && fp.all() === "110000", "预设载入到一半撞上酒馆存设置：那一大片差别照样不算点名", fp.all() + " " + JSON.stringify(map()["char:yuan.png"].entries["甲"]));
+    ok(fp.all() === "110001" && rec("char:yuan.png", "甲") === A1, "预设载入到一半撞上酒馆存设置：载入中的样子不会被当成你改的记进去，载入完照这张卡的单子摆回去", fp.all() + " " + rec("char:yuan.png", "甲"));
     fp.store["甲"] = [["main", "主提示", false], ["nsfw", "辅助提示", false], ["u1", "文风·白描", true], ["u2", "文风·华丽", true], ["u3", "防抢话", true], ["chatHistory", "聊天记录", true]];
     await fp.userSelect("甲");
 
-    // 在页面上直接开关、「不管了」
-    const u1box = d.querySelector('#ipe-bind-list input[data-id="u1"]');
-    tick(u1box);
-    ok(fp.on("u1") === true && map()["char:yuan.png"].entries["甲"].u1.e === true && rowsText() === "文风·白描:开|防抢话:关", "在第三页上勾一下：酒馆里那条真的开了，也记成「开」", rowsText());
-    await tavern.eventSource.emit("SETTINGS_UPDATED");
-    ok(Object.keys(map()["char:yuan.png"].entries["甲"]).join() === "u1,u3", "页面上拨的不会被再记一遍成别的");
-    d.querySelector('#ipe-bind-list .ipe-bind-x[data-id="u3"]').click();
-    ok(!map()["char:yuan.png"].entries["甲"].u3 && fp.on("u3") === false && rowsText() === "文风·白描:开", "「不管了」：这条不再跟卡，酒馆里现在什么样还什么样", rowsText());
-    // 挑条目的弹层
+    // 「☑ 条目开关」弹层：一切在这儿做——勾上 = 开着，勾一下酒馆真的跟着拨，这张卡当场记
     d.querySelector("#ipe-bind-pick").click();
     const ov = d.getElementById("ipe-zoom-overlay");
-    ok(ov && /点名条目 · 「甲」/.test(ov.querySelector(".ipe-zoom-title").textContent) && ov.querySelectorAll(".ipe-bind-item").length === 6 && /点了 1 \/ 共 6/.test(ov.querySelector(".ipe-zoom-count").textContent), "「＋ 点名条目」：弹层列出这套预设的全部条目，已点名的勾着",
+    const boxes = () => Array.from(ov.querySelectorAll(".ipe-bind-item input")).map(c => (c.checked ? "1" : "0")).join("");
+    const lamps = () => Array.from(ov.querySelectorAll(".ipe-bind-item")).map(r => { const l = r.querySelector(".ipe-bind-lamp"); return l ? l.getAttribute("data-on") + l.textContent + l.getAttribute("aria-label") : "?"; }).join();
+    ok(ov && /条目开关 · 「甲」/.test(ov.querySelector(".ipe-zoom-title").textContent) && ov.querySelectorAll(".ipe-bind-item").length === 6 && /开着 3 \/ 共 6/.test(ov.querySelector(".ipe-zoom-count").textContent), "「☑ 条目开关」：弹层列出这套预设的全部条目，右上角写着开着几条",
         ov && ov.querySelector(".ipe-zoom-count").textContent);
-    const lamps = Array.from(ov.querySelectorAll(".ipe-bind-item")).map(r => { const l = r.querySelector(".ipe-bind-lamp"); return l ? l.getAttribute("data-on") + l.textContent + l.getAttribute("aria-label") : "?"; });
-    eq(lamps.join(), ["0关现在关着", "0关现在关着", "1开现在开着", "1开现在开着", "0关现在关着", "1开现在开着"].join(), "2.52.1 弹层里每条右边是一盏小灯（绿点「开」/ 空圈「关」），不再是一行小灰字；读屏照样念「现在开着 / 现在关着」");
-    ok(!/现在开着|现在关着/.test(ov.querySelector(".ipe-bind-picklist").textContent) && /绿点「开」、空圈「关」/.test(ov.textContent), "弹层里不再一条条写「现在开着」，顶上那句说明讲了小灯怎么看");
-    ok(d.querySelector("#ipe-bind-list .ipe-bind-row .ipe-bind-lamp").getAttribute("data-on") === "1", "第三页列表里那条也是同一盏小灯");
-    tick(ov.querySelector('.ipe-bind-item input[data-id="nsfw"]')); tick(ov.querySelector('.ipe-bind-item input[data-id="u1"]'));
+    eq(boxes(), "110001", "2.53.0 弹层里的勾 = 这条现在开着（跟酒馆里的开关一模一样），不再是「点没点名」");
+    eq(lamps(), ["1开现在开着", "1开现在开着", "0关现在关着", "0关现在关着", "0关现在关着", "1开现在开着"].join(), "每条右边的小灯跟勾是一回事：绿点「开」/ 空圈「关」");
+    ok(/勾上 = 开着/.test(ov.querySelector(".ipe-bind-tip").textContent) && !/点名|不管了/.test(ov.textContent), "顶上那句说明讲的是「勾上 = 开着」，弹层里没有「点名」这回事了");
+    // 酒馆自己那张条目列表（照真酒馆的行结构搭一份）：拨完只改对应那一行，不叫酒馆整张重画（大预设整张重画会卡住页面）
+    const pmList = d.createElement("ul"); pmList.id = "completion_prompt_manager_list";
+    fp.os.prompt_order[1].order.forEach(o => {
+        const li = d.createElement("li"); li.className = "completion_prompt_manager_prompt" + (o.enabled ? "" : " completion_prompt_manager_prompt_disabled"); li.setAttribute("data-pm-identifier", o.identifier);
+        li.innerHTML = '<span><span class="prompt_manager_prompt_controls"><span class="prompt-manager-toggle-action fa-solid ' + (o.enabled ? "fa-toggle-on" : "fa-toggle-off") + '"></span></span></span><span class="prompt_manager_prompt_tokens" data-pm-tokens="12"><span class="" title=""> </span>12</span>';
+        pmList.appendChild(li);
+    });
+    d.body.appendChild(pmList);
+    const pmRow = id => { const li = pmList.querySelector('li[data-pm-identifier="' + id + '"]'), t = li.querySelector(".prompt-manager-toggle-action"), k = li.querySelector(".prompt_manager_prompt_tokens");
+        return (li.classList.contains("completion_prompt_manager_prompt_disabled") ? "关" : "开") + "/" + (t.classList.contains("fa-toggle-on") ? "on" : "") + (t.classList.contains("fa-toggle-off") ? "off" : "") + "/" + k.getAttribute("data-pm-tokens") + "/" + k.textContent.trim(); };
+    const savesPick = saves;
+    tick(ov.querySelector('.ipe-bind-item input[data-id="nsfw"]'));
+    ok(pmRow("nsfw") === "关/off/-/-" && pmRow("main") === "开/on/12/12" && pmList.children.length === 6, "酒馆自己那张条目列表上，这一行当场改成关着的样子（样式、开关图标、字数那格），别的行原封不动", pmRow("nsfw") + " " + pmRow("main"));
+    ok(fp.on("nsfw") === false && map()["char:yuan.png"].entries["甲"].nsfw === 0 && saves > savesPick, "取消一条的勾：酒馆里那条当场关了、这张卡当场记成「关」，不用等关弹层");
+    ok(lamps().split(",")[1] === "0关现在关着" && /开着 2 \/ 共 6/.test(ov.querySelector(".ipe-zoom-count").textContent), "那条的小灯当场变成「关」，右上角的数跟着变", lamps());
+    tick(ov.querySelector('.ipe-bind-item input[data-id="u1"]'));
+    const A3 = '{"main":1,"nsfw":0,"u1":1,"u2":0,"u3":0,"chatHistory":1}';
+    ok(pmRow("u1") === "开/on/-/-", "勾上的那条，酒馆列表上那一行也当场改成开着的样子", pmRow("u1"));
+    ok(fp.on("u1") === true && rec("char:yuan.png", "甲") === A3 && fp.all() === "101001", "勾上一条：酒馆里那条真的开了，也记成「开」", fp.all());
+    await tavern.eventSource.emit("SETTINGS_UPDATED");
+    eq(rec("char:yuan.png", "甲"), A3, "弹层里拨的，酒馆随后存设置时不会被再记成别的");
+    // 弹层开着的时候卡被换掉了：这张单子已经不是眼前这张卡的，勾了不能照着拨
+    tavern.characterId = 1;
+    const mainBox = ov.querySelector('.ipe-bind-item input[data-id="main"]'); tick(mainBox);
+    ok(mainBox.checked === true && fp.on("main") === true && rec("char:yuan.png", "甲") === A3 && Object.keys(map()).length === 1 && /没拨成/.test(ov.querySelector(".ipe-bind-tip").textContent), "弹层开着时卡换了：这一下不拨、不记，勾弹回去，顶上说一声", ov.querySelector(".ipe-bind-tip").textContent);
+    tavern.characterId = 0;
+    // 弹层开着的时候预设被换掉了（两套里都有「主提示」这个 id）：照样不能拨——弹层上列的是「甲」的单子
+    const realName = fp.pm.getSelectedPresetName; fp.pm.getSelectedPresetName = () => "乙";
+    tick(mainBox);
+    fp.pm.getSelectedPresetName = realName;
+    ok(mainBox.checked === true && fp.on("main") === true && !map()["char:yuan.png"].entries["乙"] === false && rec("char:yuan.png", "甲") === A3 && rec("char:yuan.png", "乙") === '{"main":1,"nsfw":0,"k1":1,"k2":1,"chatHistory":1}', "弹层开着时预设换了：这一下也不拨、不记，不会拨到另一套预设的同名条目上", fp.all() + " " + rec("char:yuan.png", "乙"));
     ov.querySelector(".ipe-zoom-close").click();
-    eq(JSON.stringify(map()["char:yuan.png"].entries["甲"]), JSON.stringify({ nsfw: { e: false, n: "辅助提示" } }), "弹层里勾上一条、放掉一条：新点名的记它现在的开关，放掉的不再管");
-    ok(/新点了 1 条/.test(note()) && /放掉 1 条/.test(note()) && rowsText() === "辅助提示:关", "状态行和列表跟着变", note());
+    ok(/改了 2 条：现在开着 3 条、关着 3 条/.test(note()) && /开着 3 条、关着 3 条/.test(sum()), "关掉弹层：状态行报一句改了几条，页面小结跟着变", note() + " / " + sum());
 
     // 第二张卡绑「乙」；连着换卡，最后落在谁那儿就是谁的
     await enter(1); await fp.userSelect("乙");
     tick(d.querySelector("#ipe-bind-on"));
     await fp.toggle("k1", false);
-    ok(map()["char:gu.png"].preset === "乙" && map()["char:gu.png"].entries["乙"].k1.e === false, "第二张卡绑「乙」，关掉「日常向」");
+    const B1 = '{"main":1,"nsfw":0,"k1":0,"k2":0,"chatHistory":1}';
+    ok(map()["char:gu.png"].preset === "乙" && rec("char:gu.png", "乙") === B1, "第二张卡绑「乙」，关掉「日常向」", rec("char:gu.png", "乙"));
     fp.pm.selects.length = 0;
     tavern.characterId = 0; tavern.eventSource.emit("CHAT_CHANGED");
     tavern.characterId = 1; tavern.eventSource.emit("CHAT_CHANGED");
     tavern.characterId = 0; tavern.eventSource.emit("CHAT_CHANGED");
     await settle(); await settle();
-    ok(fp.pm.getSelectedPresetName() === "甲" && fp.on("nsfw") === false && map()["char:gu.png"].preset === "乙" && map()["char:yuan.png"].preset === "甲", "手快连着换三次卡：最后停在哪张就是哪张的预设，两张卡记的东西都没被串改", fp.pm.selects.join() + " " + st.presetBindJson);
+    ok(fp.pm.getSelectedPresetName() === "甲" && fp.all() === "101001" && map()["char:gu.png"].preset === "乙" && map()["char:yuan.png"].preset === "甲" && rec("char:gu.png", "乙") === B1 && rec("char:yuan.png", "甲") === A3,
+        "手快连着换三次卡：最后停在哪张就是哪张的预设和单子，两张卡记的东西都没被串改", fp.pm.selects.join() + " " + fp.all() + " " + st.presetBindJson);
     // 更刁的：进第一张卡的预设正换到一半（名字换了、内容还是旧的），又换走再换回来。后一次要等前一次的预设载入完再摆条目，不然照着旧的条目表摆、白摆
     await enter(1);
     let mid = false;
     fp.pm.preLoad = () => { fp.pm.preLoad = null; tavern.characterId = 1; tavern.eventSource.emit("CHAT_CHANGED"); tavern.characterId = 0; tavern.eventSource.emit("CHAT_CHANGED"); mid = true; };
     tavern.characterId = 0; tavern.eventSource.emit("CHAT_CHANGED");
     await until(() => mid); await settle(); await settle();
-    ok(fp.pm.getSelectedPresetName() === "甲" && fp.on("nsfw") === false && fp.on("u1") !== undefined, "预设换到一半又连着换卡：等它载入完才摆条目，点过名的「辅助提示」照样关着", fp.pm.getSelectedPresetName() + " nsfw=" + fp.on("nsfw"));
+    ok(fp.pm.getSelectedPresetName() === "甲" && fp.all() === "101001" && rec("char:yuan.png", "甲") === A3 && rec("char:gu.png", "乙") === B1, "预设换到一半又连着换卡：等它载入完才摆条目，摆的是这张卡的单子；两张卡记的东西都没被半路的样子串改", fp.pm.getSelectedPresetName() + " " + fp.all() + " " + st.presetBindJson);
     await enter(1);
-    ok(fp.pm.getSelectedPresetName() === "乙" && fp.on("k1") === false && fp.on("k2") === false, "换到第二张卡：换成「乙」，它点过名的「日常向」关着；没点名的「战斗向」照预设文件");
-    ok(/▸ 顾寒 · 「乙」 · 点名 1 条/.test(d.querySelector("#ipe-bind-all").textContent) && /苑无忧 · 「甲」 · 点名 2 条/.test(d.querySelector("#ipe-bind-all").textContent), "「绑过的卡」列出两张，标出现在这张", d.querySelector("#ipe-bind-all").textContent);
+    ok(fp.pm.getSelectedPresetName() === "乙" && fp.all() === "10001", "换到第二张卡：换成「乙」，照它的单子摆（「日常向」关着）", fp.all());
+    ok(/▸ 顾寒 · 「乙」 · 开着 2 \/ 5 条/.test(d.querySelector("#ipe-bind-all").textContent) && /苑无忧 · 「甲」 · 开着 3 \/ 6 条/.test(d.querySelector("#ipe-bind-all").textContent), "「绑过的卡」列出两张，标出现在这张，写着各自开着几条", d.querySelector("#ipe-bind-all").textContent);
 
     // 预设改名：记的名字跟着改
     fp.store["乙改"] = fp.store["乙"]; delete fp.store["乙"];
     await tavern.eventSource.emit("PRESET_RENAMED", { apiId: "openai", oldName: "乙", newName: "乙改" });
-    ok(map()["char:gu.png"].preset === "乙改" && map()["char:gu.png"].entries["乙改"].k1 && !map()["char:gu.png"].entries["乙"], "酒馆里把预设改了名：绑着它的卡跟着改，点过名的条目带过去");
+    ok(map()["char:gu.png"].preset === "乙改" && rec("char:gu.png", "乙改") === B1 && !map()["char:gu.png"].entries["乙"], "酒馆里把预设改了名：绑着它的卡跟着改，记的单子带过去");
     // 预设被删了：不乱换，说清楚
     delete fp.store["甲"];
     fp.pm.selects.length = 0;
@@ -4727,7 +4775,7 @@ await (async () => {
     ok(fp.pm.selects.length === 0 && /绑的预设「甲」在酒馆里找不到了/.test(note()) && /找不到了/.test(notices()), "绑的预设被删了：不换，状态行和小卡都说找不到了", note());
     ok(d.querySelector("#ipe-bind-adopt-row").style.display !== "none" && /记成现在这套「乙」/.test(d.querySelector("#ipe-bind-adopt").textContent), "页面上冒出一颗「记成现在这套」");
     d.querySelector("#ipe-bind-adopt").click();
-    ok(map()["char:yuan.png"].preset === "乙" && d.querySelector("#ipe-bind-adopt-row").style.display === "none", "点一下：这张卡改记现在这套");
+    ok(map()["char:yuan.png"].preset === "乙" && d.querySelector("#ipe-bind-adopt-row").style.display === "none" && rec("char:yuan.png", "乙") === '{"main":1,"nsfw":0,"k1":0,"k2":0,"chatHistory":1}', "点一下：这张卡改记现在这套，单子照现在的样子记", rec("char:yuan.png", "乙"));
     fp.store["甲"] = PRESETS["甲"];
 
     // 页面重新载入（Safari 切后台回来）：记的东西在扩展设置里，进卡照样恢复
@@ -4736,7 +4784,7 @@ await (async () => {
         fp.silent("甲");   // 重载前酒馆停在别的预设上
         fp.pm.selects.length = 0;
         const b = boot(0, tavern);
-        ok(await until(() => fp.pm.getSelectedPresetName() === "乙改" && fp.on("k1") === false), "页面重载以后（这张绑了的卡本来就开着）：不用等换聊天，插件自己换成它的预设、摆回点过名的条目", fp.pm.getSelectedPresetName());
+        ok(await until(() => fp.pm.getSelectedPresetName() === "乙改" && fp.on("k1") === false), "页面重载以后（这张绑了的卡本来就开着）：不用等换聊天，插件自己换成它的预设、把单子摆回去", fp.pm.getSelectedPresetName());
         await b.w.eval("ipeBindQueue");
         fp.pm.selects.length = 0;
         await b.tavern.eventSource.emit("CHAT_CHANGED"); await b.w.eval("ipeBindQueue");
@@ -4747,10 +4795,14 @@ await (async () => {
         sw.checked = false; sw.dispatchEvent(new b.w.Event("change", { bubbles: true }));
         await fp.toggle("k2", true);
         const m2 = JSON.parse(b.tavern.extensionSettings[b.F("EXT_NAME")].presetBindJson);
-        ok(m2["char:gu.png"].on === false && !m2["char:gu.png"].entries["乙改"].k2 && m2["char:gu.png"].entries["乙改"].k1, "关掉开关：这张卡停着，之后拨条目不记；以前点过名的还留着");
+        ok(m2["char:gu.png"].on === false && JSON.stringify(m2["char:gu.png"].entries["乙改"]) === B1, "关掉开关：这张卡停着，之后拨条目不记");
         await fp.userSelect("甲"); fp.pm.selects.length = 0;
         await b.tavern.eventSource.emit("CHAT_CHANGED"); await b.w.eval("ipeBindQueue");
         ok(fp.pm.selects.length === 0 && fp.pm.getSelectedPresetName() === "甲", "停着的卡：进卡不换预设");
+        // 再打开 = 照那时候酒馆的样子重新记，不去动酒馆
+        sw.checked = true; sw.dispatchEvent(new b.w.Event("change", { bubbles: true }));
+        const m2b = JSON.parse(b.tavern.extensionSettings[b.F("EXT_NAME")].presetBindJson);
+        ok(fp.pm.selects.length === 0 && fp.all() === "111011" && m2b["char:gu.png"].on === true && m2b["char:gu.png"].preset === "甲" && JSON.stringify(m2b["char:gu.png"].entries["甲"]) === A0, "再打开开关：按那时候酒馆的样子重新记（预设「甲」+ 整张单子），不去动酒馆", fp.all());
         // 解绑
         b.w.document.querySelector('#ipe-bind-all .ipe-bind-forget[data-key="char:gu.png"]').click();
         ok(!JSON.parse(b.tavern.extensionSettings[b.F("EXT_NAME")].presetBindJson)["char:gu.png"], "「解绑」：这张卡记的预设和条目都删掉");
@@ -4767,6 +4819,16 @@ await (async () => {
         ok(fp.pm.selects.length === 0 && /不是「聊天补全」/.test(b.w.document.querySelector("#ipe-bind-status").textContent), "连的不是聊天补全：不换预设，状态行说先歇着");
         b.tavern.mainApi = "openai";
         ok(/预设绑卡/.test(b.w.eval("ipeDiagReport")()) && /绑了 2 张卡/.test(b.w.eval("ipeBindDiag")()), "🩺 体检里有一行「预设绑卡」", b.w.eval("ipeBindDiag")());
+    }
+
+    // 2.52 那两版只点了几条名的老数据（{ e, n } 的写法）：升级后进卡，点过名的照旧摆回去，别的条目按当时的样子补记，以后整张单子都跟卡
+    {
+        const b = boot(4);
+        b.tavern.extensionSettings[b.F("EXT_NAME")].presetBindJson = JSON.stringify({ "char:yuan.png": { on: true, label: "苑无忧", preset: "甲", entries: { "甲": { u1: { e: false, n: "文风·白描" }, gone: { e: true, n: "早就删了的一条" } } } } });
+        const fp2 = fakePresets(b.tavern, PRESETS, "甲");
+        await until(() => b.w.eval("ipeBindEpoch") >= 1); await b.w.eval("ipeBindQueue");
+        const m = JSON.parse(b.tavern.extensionSettings[b.F("EXT_NAME")].presetBindJson);
+        ok(fp2.all() === "110011" && JSON.stringify(m["char:yuan.png"].entries["甲"]) === '{"main":1,"nsfw":1,"u1":0,"u2":0,"u3":1,"chatHistory":1}', "老数据升级：点过名的「文风·白描」照旧关上；别的条目不动，按眼前的样子补记成整张单子；预设里没有了的清掉", fp2.all() + " " + JSON.stringify(m["char:yuan.png"].entries["甲"]));
     }
 
     // 老酒馆（没有换预设的口子）：开关打不开，说清楚，别的功能照常
