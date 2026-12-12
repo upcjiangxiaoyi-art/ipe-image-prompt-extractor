@@ -3399,3 +3399,38 @@ html #ipe-panel#ipe-panel .ipe-section-body select:not([multiple]):not([size]) {
         var(--dg-field) !important;
 }
 html #ipe-panel#ipe-panel .ipe-preview-actions > select:not([multiple]):not([size]) { padding-right: 24px !important; }
+
+/* 2.55 · 接戏笔记，收藏与压缩对照。独立弹层只在查看时挂载。 */
+.ipe-cue { margin-block: 6px; padding-block: 5px; }
+.ipe-cue label { display: flex; align-items: center; gap: 6px; }
+.ipe-cue p { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ipe-studio-actions, .ipe-studio-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 8px;
+}
+.ipe-studio-actions > button { flex: 1 1 auto; min-height: 36px; }
+.ipe-diff[hidden], #ipe-panel .ipe-diff[hidden], .ipe-cue [hidden], #ipe-studio [hidden] { display: none !important; }
+#ipe-studio[open] {
+    position: fixed; inset: 0; z-index: 2147483647;
+    display: flex; flex-direction: column; box-sizing: border-box;
+    margin: auto; width: min(94vw, 600px); height: fit-content; max-height: 84vh; max-height: 84dvh;
+    padding: 0; overflow: hidden; border: 1px solid #b1c6c5; border-radius: 18px;
+    background: #f9fbfa; color: #233d40; font: 15px/1.55 system-ui, sans-serif;
+    overflow-wrap: anywhere; box-shadow: 0 12px 40px #18323838;
+}
+#ipe-studio::backdrop { background: #11242c73; }
+#ipe-studio > .ipe-studio-bar { margin: 0; padding: 10px 16px; font-size: 17px; background: #e3f2ef; }
+#ipe-studio .ipe-studio-bar { justify-content: space-between; }
+#ipe-studio .ipe-studio-body { padding: 14px 16px; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+#ipe-studio p { white-space: pre-wrap; user-select: text; -webkit-user-select: text; margin: 6px 0 10px; }
+#ipe-studio details, #ipe-studio article { padding: 9px 0; border-top: 1px solid #d6e4e0; margin: 0; }
+#ipe-studio summary { padding: 6px 0; cursor: pointer; font-weight: 600; }
+#ipe-studio button {
+    appearance: none; margin: 0; padding: 8px 12px; min-height: 40px; min-width: 0; max-width: 100%;
+    font: inherit; background: #fff; color: #1d5e59; border: 1px solid #aacac5; border-radius: 12px;
+    cursor: pointer; white-space: normal; overflow-wrap: anywhere;
+}
+#ipe-studio button:disabled { opacity: .48; }
+#ipe-studio button:active { background: #d3eee7; }
+#ipe-studio .ipe-studio-before, #ipe-studio .ipe-studio-after { padding: 9px 12px; border-radius: 10px; }
+#ipe-studio .ipe-studio-before { background: #fceee9; color: #843e2d; }
+#ipe-studio .ipe-studio-after { background: #e1f3eb; color: #1f5a4a; }

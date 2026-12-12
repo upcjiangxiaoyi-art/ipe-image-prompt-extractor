@@ -4,7 +4,7 @@
  */
 
 const EXT_NAME = "image-prompt-extractor";
-var IPE_VERSION = "2.54.0";
+var IPE_VERSION = "2.55.0";
 /* 内置生图包裹（2.14.0）：默认模板、新建模板的初值、挂账剥标签的兜底，都认这一个。
    之前是 image###…###；老聊天里已经注入过的 image### 楼仍按 IPE_LEGACY_IMAGE_TEMPLATE 剥，不留脏正文。 */
 var IPE_DEFAULT_IMAGE_TEMPLATE = "<draw>{Description}</draw>";
@@ -148,6 +148,7 @@ const DEFAULTS = {
     ledgerIdleTimeout: 300,        // 秒。「连续多少秒一个字节都没收到」才判死；0 = 永不
     ledgerReasoningEffort: "",     // reasoning_effort；空 = 不发，用模型默认
     ledgerMaxTokens: 0,            // 输出上限；0 = 不发。思考模型发 max_completion_tokens，普通模型发 max_tokens
+    imgContinuity: false,          // 接戏笔记仅随现有分层请求读写
     imgLayered: false,             // 2.11.0 分层生图：一次请求四层输出（镜头 / 环境 / 人物 / 动作）
     imgLockCamera: false, imgLockEnv: false, imgLockMood: false, imgLockChars: false, imgLockPose: false,
     imgTplGroupFilter: "",         // 2.28.2 画风分组筛选："" = 全部，"__none__" = 未分组，其余 = 组名
@@ -1685,7 +1686,109 @@ var IPE_LEDGER_LEVEL_NOTE = {
    写得好点采用，写得烂点重 roll——跟 roll 正文一模一样。
    标签、阶梯、缩水拦截、哨兵那套机器合同只服务自动模式。
    ============================================================ */
+/* 只在主动打开时创建，关闭就释放。弹层内容一律按纯文本写入。 */
+function ipeStudioEl(parent, tag, text, cls) {
+    var el = parent.ownerDocument.createElement(tag);
+    if (cls) el.className = cls;
+    if (text != null) el.textContent = text;
+    parent.appendChild(el);
+    return el;
+}
+function ipeStudioButton(parent, text, action) {
+    var el = ipeStudioEl(parent, "button", text);
+    el.type = "button";
+    el.addEventListener("click", action);
+    return el;
+}
+function ipeStudioOpen(title) {
+    var d = ipeRootDocument(), old = d.getElementById("ipe-studio");
+    if (old) old.remove();
+    var root = ipeStudioEl(ipeOverlayHost(d), "dialog");
+    root.id = "ipe-studio";
+    root.setAttribute("aria-label", title);
+    var head = ipeStudioEl(root,"div",null,"ipe-studio-bar");
+    ipeStudioEl(head,"strong",title);
+    ipeStudioButton(head,"关闭",function(){ root.remove(); });
+    root.addEventListener("close",function(){ root.remove(); });
+    var body = ipeStudioEl(root,"div",null,"ipe-studio-body");
+    if (root.showModal) root.showModal(); else root.setAttribute("open","");
+    return body;
+}
+
+/* 账本没有固定格式。先按行抵消相同项（重复项按次数算），再配对有相同小标题的条目。
+   不猜语义，也不做逐字最长公共子序列。只在点对照时扫这两份文本。 */
+function ipeLedgerChanges(before, after) {
+    function lines(text) { return String(text).split(/\r?\n/).map(function(x){ return x.trim(); }).filter(Boolean); }
+    function key(line) {
+        var m = line.match(/^(【[^】]{1,48}】|[^：:]{1,48}[：:])/);
+        return m && m[1].replace(/[:：\s]/g,"");
+    }
+    function put(map,k,i) {
+        if (!map.has(k)) map.set(k,{ items:[], pos:0 });
+        map.get(k).items.push(i);
+    }
+    function take(map,k) {
+        var bucket = map.get(k);
+        return bucket && bucket.items[bucket.pos++];
+    }
+    var a = lines(before), b = lines(after), exact = new Map(), titles = new Map();
+    var removed = [], flags = [], others = [], counts = { edit:0, del:0, add:0 };
+    b.forEach(function(line,i){ put(exact,line,i); });
+    a.forEach(function(line){
+        var i = take(exact,line);
+        if (i == null) removed.push(line); else b[i] = null;
+    });
+    b.forEach(function(line,i){ var k = line && key(line); if (k) put(titles,k,i); });
+    function add(kind, old, next) {
+        counts[kind]++;
+        var focus = /约定|承诺|答应|未结|未完|伏笔|知情|不知|知道|秘密|隐瞒|关系|转折|欠下|不能忘|伤势|约好/.test(old);
+        (focus ? flags : others).push({kind:kind, before:old, after:next, focus:focus});
+    }
+    removed.forEach(function(line){
+        var i = take(titles,key(line));
+        if (i == null) add("del",line,"");
+        else { add("edit",line,b[i]); b[i] = null; }
+    });
+    b.forEach(function(line){ if (line) add("add","",line); });
+    return { rows: flags.concat(others), counts: counts, focus: flags.length };
+}
+function ipeShowChanges(prefix) {
+    var base = ipeLedgerCompressBase, ta = q("#" + prefix + "-ledger-preview");
+    if (!ta || ipeLedgerPreviewKind !== "compress" || !base || base.chat !== ipeChatKey()
+        || String(ipeLedgerRead().current || "") !== base.text) {
+        ipeLedgerStatus("原账本已变化，请重新压缩再对照。", "#c9a227"); return;
+    }
+    var body = ipeStudioOpen("压缩前后对照");
+    var delta = ipeLedgerChanges(base.text,ta.value), c = delta.counts;
+    ipeStudioEl(body,"strong","原文未匹配 " + c.del + " 行 · 改写 " + c.edit + " 行 · 新增 " + c.add + " 行");
+    ipeStudioEl(body,"p","同标题按顺序对照。合并、改写也可能显示为未匹配。约定、知情、伏笔等关键词命中的旧条目排在前面，采用前请核对。");
+    var page = ipeStudioEl(body,"div"), bar = ipeStudioEl(body,"div",null,"ipe-studio-bar"), start = 0;
+    var back = ipeStudioButton(bar,"上一页",function(){ start -= 12; render(); });
+    var label = ipeStudioEl(bar,"span");
+    var more = ipeStudioButton(bar,"下一页",function(){ start += 12; render(); });
+    function render() {
+        page.textContent = ""; body.scrollTop = 0;
+        delta.rows.slice(start,start+12).forEach(function(row) {
+            var block = ipeStudioEl(page,"article");
+            var title = {del:"原文未匹配",edit:"同标题改写",add:"新增"}[row.kind];
+            ipeStudioEl(block,"strong",row.focus ? "★ 请留意 · " + title : title);
+            if (row.before) ipeStudioEl(block,"p","− " + row.before,"ipe-studio-before");
+            if (row.after) ipeStudioEl(block,"p","＋ " + row.after,"ipe-studio-after");
+        });
+        if (!delta.rows.length) ipeStudioEl(page,"p","逐行核对后没有文字变化。");
+        bar.hidden = delta.rows.length <= 12;
+        back.disabled = start === 0;
+        more.disabled = start + 12 >= delta.rows.length;
+        label.textContent = (1 + start / 12) + " / " + Math.ceil(delta.rows.length / 12);
+    }
+    render();
+}
+
 function ipeLedgerShowPreview(text, bare) {
+    ["ipe","iped"].forEach(function(p){
+        var b = q("#" + p + "-ledger-diff");
+        if (b) b.hidden = ipeLedgerPreviewKind !== "compress";
+    });
     ["ipe-ledger-preview-box","iped-ledger-preview-box"].forEach(function(id){
         var el = q("#" + id); if (el) el.style.display = "";
     });
@@ -1801,13 +1904,15 @@ async function ipeLedgerCompress() {
     if (ipeLedgerBusy) { ipeLedgerStatus("上一次还在跑，等它一下", "#c9a227"); return; }
     var cur = String(ipeLedgerRead().current || "");
     if (!cur.trim()) { ipeLedgerStatus("账本是空的，没什么可压", "#c9a227"); return; }
+    ipeLedgerHidePreview();
     ipeLedgerPreviewKind = "compress";
-    ipeLedgerCompressBase = { chat: ipeChatKey(), text: cur };
+    var source = ipeLedgerCompressBase = { chat: ipeChatKey(), text: cur };
     ipeLedgerSetBusy(true);
     var ex = ipeLedgerExtraOnce();
     ipeLedgerStatus("正在压缩账本（" + cur.length + " 字）…副 AI 在合并支线、精简语言" + (ex ? "（带上了你补的那句）" : ""), "#c9a227");
     try {
         var out = await ipeLedgerCallAPI("", "", ipeLedgerRead().lastFloor, ipeLedgerBuildCompressUser(cur, ex));
+        if (source !== ipeLedgerCompressBase || source.chat !== ipeChatKey()) return;
         var got = ipeLedgerExtract(out);
         var body = (got && got.text) ? got.text : String(out || "").trim();
         if (!body) { ipeLedgerPreviewKind = ""; ipeLedgerStatus("副 AI 回了个空，账本没动", "#d4726a"); return; }
@@ -6678,11 +6783,14 @@ function ipeFloorUnfinished(msg, idx) {
 }
 
 function ipeExtractContentText(text) {
-    text = String(text || "");
+    // 即使没有正文标签，兜底也只用清理过的文本。手动点提取时，没收尾的思考截到楼尾。
+    text = String(text || "").replace(IPE_THINK_BLOCK_RE, "");
+    var unclosed = text.search(/<think(?:ing)?(?:\s[^>]*)?>/i);
+    if (unclosed >= 0) text = text.slice(0,unclosed);
 
     // 只提取正文标签（面板「正文标签」，默认 <content>；留空也按 <content>）里的正文。
     // 支持多段，全部拼接；不读取思维链、隐藏标签、其他元信息。思考里提到的标签不算。
-    var parts = ipeBodyTagScan(text.replace(IPE_THINK_BLOCK_RE, ""), ipeBodyTagNames()).parts
+    var parts = ipeBodyTagScan(text, ipeBodyTagNames()).parts
         .map(function(p){ return String(p).trim(); })
         .filter(function(p){ return !!p; });
 
@@ -6742,19 +6850,25 @@ function ipeImgLocks(override) {
 }
 
 /* 本聊天上一次的四层，存 chat_metadata；换聊天自然各用各的 */
-function ipeImgLayersRead() {
+function ipeImgLayersRead(targetFloor) {
     try {
         var root = ipeMetaRoot();
         var v = root && root[IPE_IMG_LAYERS_META_KEY];
-        if (v && typeof v === "object") return v;
+        if (v && typeof v === "object") {
+            if (targetFloor && v.floor > targetFloor) return null;
+            if (v.sig && v.sig !== ipeImgUndoSig(v.floor - 1)) return null;
+            return v;
+        }
     } catch(e) {}
     return null;
 }
-function ipeImgLayersSave(layers, floor) {
+function ipeImgLayersSave(layers, floor, sig) {
     try {
         var root = ipeMetaRoot(); if (!root) return;
         var o = { floor: Number(floor) || 0, envFloor: Number(layers && layers.envFloor) || Number(floor) || 0, moodFloor: Number(layers && layers.moodFloor) || Number(floor) || 0, updatedAt: Date.now() };
         IPE_IMG_LAYERS.forEach(function(l){ o[l] = String((layers && layers[l]) || ""); });
+        o.sig = sig || ipeImgUndoSig(o.floor - 1);
+        if (cfg().imgContinuity && layers && layers.cue) o.cue = layers.cue;
         if (ipeMetaSame(root[IPE_IMG_LAYERS_META_KEY], o, IPE_META_SKIP_UPDATED)) return;   // 2.27.12 五层、楼号都没变：不存
         root[IPE_IMG_LAYERS_META_KEY] = o;
         var c = ctx(); if (c && typeof c.saveMetadataDebounced === "function") c.saveMetadataDebounced();
@@ -6773,9 +6887,9 @@ function ipeImgLayerBoxValues() {
 
 /* 喂给副 AI 的"上一楼"：环境继承只认本聊天存档（框里的值可能是别的聊天留下的）；
    锁定层以框里的值为准——人改过再锁，就是"照这个来"。 */
-function ipeImgPrevLayers(locks) {
-    var st = ipeImgLayersRead();
-    var box = ipeImgLayerBoxValues();
+function ipeImgPrevLayers(locks, floor) {
+    var st = ipeImgLayersRead(floor);
+    var box = locks && IPE_IMG_LAYERS.some(function(l){ return locks[l]; }) ? ipeImgLayerBoxValues() : {};
     var out = { floor: st ? Number(st.floor) || 0 : 0, envFloor: st ? Number(st.envFloor || st.floor) || 0 : 0, moodFloor: st ? Number(st.moodFloor || st.floor) || 0 : 0 };
     IPE_IMG_LAYERS.forEach(function(l){
         var stored = st ? String(st[l] || "").trim() : "";
@@ -6784,10 +6898,11 @@ function ipeImgPrevLayers(locks) {
         if (ipeImgIsNoChange(boxV)) boxV = "";
         out[l] = (locks && locks[l] && boxV) ? boxV : stored;
     });
+    out.cue = st && st.cue || "";
     return out;
 }
 
-function ipeImgLayerContract(prev, locks) {
+function ipeImgLayerContract(prev, locks, continuity) {
     var lines = [
         "任务：把正文拆成五层英文生图描述，按下面五个标签分节输出。标签外不要写任何东西；不要解释；不要标题；不要代码块；不要中文。",
         "<camera>景别、机位高度、视角、构图、景深。一到两句。</camera>",
@@ -6797,6 +6912,11 @@ function ipeImgLayerContract(prev, locks) {
         "<pose>动作与空间关系，写成明确的空间句：谁在哪、面朝哪、视线落在哪、手放在哪、身体接触点、相对位置与距离。</pose>"
     ];
     if (ipeCastActive()) lines[4] = "<chars>只写本楼实际出场且入镜的角色：服装、表情、视线、身体状态（受伤、湿发、脸红等）。人物锁里人物的固定长相由插件贴入，这里不要写；其他人物（路人等）照常写外貌。</chars>";
+    if (continuity) {
+        lines[0] = "任务：按顺序输出五层英文生图描述和一段接戏笔记，标签外不要写任何东西。";
+        lines.push("五层后另写 <continuity>人名＋衣着、湿发、伤处左右和道具归属，限80字，无则 NONE</continuity>。仅同场同人延续可见状态，以新正文为准。转场、换装或时间跳跃就重记，不引入画外人。");
+        if (prev && prev.cue) lines.push("上镜记录（仅供接戏） " + prev.cue);
+    }
     var lockLines = [];
     IPE_IMG_LAYERS.forEach(function(l){
         if (locks && locks[l] && prev && String(prev[l] || "").trim()) lockLines.push("<" + l + ">" + prev[l] + "</" + l + ">");
@@ -6879,7 +6999,30 @@ function ipeImgJoinLayers(layers, skip) {
     return parts.join(" ");
 }
 
+function ipeCueRender(layers) {
+    var on = cfg().imgContinuity === true, cue = layers && layers.cue;
+    ["ipe", "iped"].forEach(function(p){
+        var box = q("#" + p + "-cue-box"), check = q("#" + p + "-continuity");
+        if (!box || !check) return;
+        check.checked = on;
+        box.hidden = !on;
+        q("#" + p + "-cue").textContent = on && cue ? cue : "暂无接戏笔记";
+        q("#" + p + "-cue-clear").disabled = !cue;
+    });
+}
+var ipeCueEpoch = 0;
+function ipeCueClear() {
+    ipeCueEpoch++;
+    var root = ipeMetaRoot();
+    var st = root && root[IPE_IMG_LAYERS_META_KEY];
+    if (st && st.cue) {
+        delete st.cue;
+        var c = ctx(); if (c.saveMetadataDebounced) c.saveMetadataDebounced();
+    }
+    ipeCueRender(null);
+}
 function ipeImgSetLayerBoxes(layers) {
+    if (cfg().imgContinuity) ipeCueRender(layers);
     IPE_IMG_LAYERS.forEach(function(l){
         ["ipe-layer-", "iped-layer-"].forEach(function(pre){
             var el = q("#" + pre + l); if (el) el.value = String((layers && layers[l]) || "");
@@ -6889,7 +7032,9 @@ function ipeImgSetLayerBoxes(layers) {
 
 /* 面板 / 抽屉：四行框 + 锁 + 只重摇这层 */
 function ipeImgLayerRowsHTML(prefix, drawer) {
-    var h = "";
+    var h = '<div class="ipe-cue"><label><input type="checkbox" id="' + prefix + '-continuity"> 连续剧照</label>'
+        + '<div id="' + prefix + '-cue-box" hidden><small>仅随本次分层提取接戏，最多 200 字。换场可清空。</small>'
+        + '<p id="' + prefix + '-cue"></p><button class="' + (drawer ? "menu_button" : "ipe-btn") + '" type="button" id="' + prefix + '-cue-clear">清空接戏笔记</button></div></div>';
     IPE_IMG_LAYERS.forEach(function(l){
         var label = IPE_IMG_LAYER_ICON[l] + " " + IPE_IMG_LAYER_LABEL[l];
         if (drawer) {
@@ -6970,6 +7115,16 @@ function ipeImgStreamBindUI() {
 }
 
 function ipeImgBindLayerUI() {
+    ["ipe","iped"].forEach(function(p) {
+        var check = q("#" + p + "-continuity"), clear = q("#" + p + "-cue-clear");
+        if (!check || check.__ipeBound) return;
+        check.__ipeBound = true;
+        check.addEventListener("change", function(){
+            save("imgContinuity", check.checked);
+            if (!check.checked) ipeCueClear(); else ipeCueRender(ipeImgLayersRead());
+        });
+        clear.addEventListener("click", ipeCueClear);
+    });
     ipeCardOrderBindUI();
     ipeCastBindUI();
     ipeImgStreamBindUI();
@@ -8119,10 +8274,7 @@ function ipeCastStripTags(txt) {
     return { text: b.s.replace(/\n{3,}/g, "\n\n").trim(), cast: a.v };
 }
 
-/* 谁入镜：<cast> 点到的 ∪ 描述正文里写到名字 / 别名的。
-   2.22.3 前只认 <cast>：副 AI 在 <cast> 里写 NONE、写拼音、漏人时一个都不贴，
-   可规则又叫它别写外貌——描述里明明写了「陆籍北 stands…」，外貌两边都没有。
-   描述里点名就说明这人在画面里，照贴。 */
+/* 名单能对上就按名单。没认出任何人，分层只查人物层，整段才退到文字兜底。 */
 /* 描述里有没有点到这个名字。英文名要整词才算：别名 Li 不该被 light 带出来，Ann 不该被 Anna 带出来
    （2.51.0：名单接上 NPC 库以后人多了，短别名撞上普通单词的机会跟着多）。中文名照旧，出现就算。 */
 function ipeCastMentioned(low, key) {
@@ -8137,19 +8289,25 @@ function ipeCastMentioned(low, key) {
     return false;
 }
 function ipeCastResolve(cards, castVal, fallbackText) {
-    var hit = {}, uCard = ipeCastUserCard(cards);
-    var low = String(fallbackText || "").toLowerCase();
-    cards.forEach(function(c){
-        [c.name].concat(c.aliases).forEach(function(k){ if (k && ipeCastMentioned(low, k.toLowerCase())) hit[c.name] = true; });
-    });
-    if (castVal != null) {
-        if (!/^\s*(none|无|没有)?\s*$/i.test(castVal)) {
-            castVal.split(/[,，、;；\n]/).forEach(function(n){
-                var c = ipeCastFind(cards, n);
-                if (!c && uCard && IPE_CAST_USER_WORDS.indexOf(String(n).trim().toLowerCase()) >= 0) c = uCard;
-                if (c) hit[c.name] = true;
-            });
-        }
+    var hit = Object.create(null), uCard = ipeCastUserCard(cards), matched = false;
+    if (castVal && !/^\s*(none|无|没有)\s*$/i.test(castVal)) {
+        castVal.split(/[,，、;；\n]/).forEach(function(n){
+            var c = ipeCastFind(cards, n);
+            if (!c && uCard && IPE_CAST_USER_WORDS.indexOf(n.trim().toLowerCase()) >= 0) c = uCard;
+            if (c) { hit[c.name] = true; matched = true; }
+        });
+    }
+    if (!matched) {
+        var desc = String(fallbackText || "");
+        if (/<\s*(camera|env|mood|pose|chars)\s*>/i.test(desc)) desc = ipeImgParseLayers(desc).chars;
+        // 老式整段描述仍允许自救（如 NONE 但确实写了主角）。屏幕署名、画外人和常见饮料不算角色。
+        var low = desc.toLowerCase()
+            .replace(/\b(?:text|message|call|notification|letter|email|voice)\s+(?:from|to|of)\s+[^.,;!?\n]{1,60}/g, " ")
+            .replace(/[\u3400-\u9fff]{1,8}(?:发来|的(?:消息|微信|来电|短信|电话))/g, " ")
+            .replace(/\b(?:can|bottle|glass|cup|sip)\s+of\s+(?:\w+\s+){0,3}soda\b|\bsoda\s+(?:can|bottle|water|pop)\b|苏打(?:水|饼干|汽水|饮料)/g, " ");
+        cards.forEach(function(c){
+            if ([c.name].concat(c.aliases).some(function(k){ return k && ipeCastMentioned(low, k.toLowerCase()); })) hit[c.name] = true;
+        });
     }
     return cards.filter(function(c){ return hit[c.name]; });
 }
@@ -8162,7 +8320,7 @@ function ipeCastProcess(raw) {
     var t = ipeCastStripTags(raw);
     var present = ipeCastResolve(cards, t.cast, t.text);
     var note = present.length ? "🧷 人物锁：" + present.map(function(c){ return c.name + (c.from ? "（库）" : ""); }).join("、") : "🧷 本楼没有锁定人物入镜";
-    if (!present.length && t.cast) note += "（副 AI 的 <cast> 写的是「" + t.cast.slice(0, 40) + "」，锚点里对不上号）";
+    if (!present.length && t.cast && !/^\s*(none|无|没有)\s*$/i.test(t.cast)) note += "（副 AI 的 <cast> 写的是「" + t.cast.slice(0, 40) + "」，锚点里对不上号）";
     try { console.log("[IPE] 🧷 人物锁", { cast: t.cast, present: present.map(function(c){ return c.name; }), cards: cards.map(function(c){ return c.name; }) }); } catch(e) {}
     return { text: t.text, block: ipeCastBlock(present), names: present.map(function(c){ return c.name; }), note: note };
 }
@@ -8541,7 +8699,7 @@ function ipeCastBindUI() {
    只认这一种写法，别的 {{ }}（{{user}}、{{random}}……）一个字不动，也不把整段交给酒馆去换。
    每一处单独掷，每次拼请求重新掷；换的只是这次发出去的那份，存着的规则原文不动。掷到什么记进体检流水。 */
 var IPE_ROLL_RE = /\{\{\s*roll\s*:\s*(\d{0,3})\s*d\s*(\d{1,6})\s*\}\}/gi;
-function ipeRollMacros(text, what) {
+function ipeRollMacros(text, what, shot) {
     var s = String(text == null ? "" : text);
     if (s.indexOf("{{") < 0) return s;
     var said = [];
@@ -8553,14 +8711,16 @@ function ipeRollMacros(text, what) {
         said.push(n + "d" + sides + " → " + sum);
         return String(sum);
     });
+    if (shot) shot.rolls = said.join("，");
     if (said.length) { try { ipeLog("生图", "🎲 " + (what || "") + "里的骰子：" + said.join("，")); } catch(e) {} }
     return out;
 }
 
-function buildVisionUserPrompt(text, supplement, lockOverride) {
+function buildVisionUserPrompt(text, supplement, lockOverride, shot) {
     try { ipeCardLockSync(); } catch(eK) {}   // 2.33.0 换聊天事件漏了也按这张卡锁的提取规则来
     var c = cfg();
-    var user = ipeCardOrderBlock();   // 2.28.0 本卡长期指令打头，最高优先级
+    var user = ipeCardOrderBlock();
+    if (shot) shot.order = user;   // 2.28.0 本卡长期指令打头，最高优先级
 
     var inUse = ipeNpcInUse();   // 2.51.0 这张卡的锚点 + 在用的 NPC 库（重名只留一边）；没勾库就是这张卡自己的锚点
     var activeAnchors = inUse.text;
@@ -8571,7 +8731,13 @@ function buildVisionUserPrompt(text, supplement, lockOverride) {
         user += "【角色锚点使用规则】\n" + ipeGetAnchorUsageGuide() + "\n\n";
         if (anchorsForAI) user += "【角色外貌锚点】\n" + anchorsForAI + "\n\n";
     }
-    var activeRules = ipeRollMacros(ipeGetRuleValue(), "提取规则");   // 2.50.1 规则里的 {{roll:XdY}} 每次发请求前现掷
+    var ruleItem = ipeGetActiveRuleItem(), ruleSource = String((ruleItem && ruleItem.value) || c.extractionRules || "");
+    var activeRules = ipeRollMacros(ruleSource, "提取规则", shot);
+    if (shot) {
+        shot.ruleName = ruleItem && ruleItem.name || "默认规则";
+        shot.ruleSource = ruleSource; shot.rule = activeRules; shot.anchors = activeAnchors;
+        shot.supplement = supplement;
+    }   // 2.50.1 规则里的 {{roll:XdY}} 每次发请求前现掷
     if (activeRules) user += "【提取规则】\n" + activeRules + "\n\n";
 
     ipeImgLastStableLen = user.length;   // 2.32.0 到这儿为止几乎不变（原生接口在这儿打缓存点）
@@ -8581,7 +8747,10 @@ function buildVisionUserPrompt(text, supplement, lockOverride) {
 
     if (ipeImgLayeredOn()) {
         var locks = ipeImgLocks(lockOverride);
-        user += "\n\n" + ipeImgLayerContract(ipeImgPrevLayers(locks), locks);
+        var prev = ipeImgPrevLayers(locks, shot && shot.floor);
+        var continuity = cfg().imgContinuity === true;
+        if (shot) { shot.prev = prev; shot.continuity = continuity; shot.cueEpoch = ipeCueEpoch; }
+        user += "\n\n" + ipeImgLayerContract(prev, locks, continuity);
         var castCardsL = ipeCastLockOn() ? ipeCastCards() : [];
         if (castCardsL.length) user += "\n\n" + ipeCastContract(castCardsL);
         return user;
@@ -8819,7 +8988,7 @@ async function ipeImgChatCore(body, opts) {
     }
 }
 
-async function callAPI(text, supplement, lockOverride, statusText) {
+async function callAPI(text, supplement, lockOverride, statusText, shot) {
     var c = cfg();
     if (!c.apiEndpoint) throw new Error("请先配置 API 地址");
     if (!c.model) throw new Error("请先加载并选择模型");
@@ -8834,11 +9003,12 @@ async function callAPI(text, supplement, lockOverride, statusText) {
 
     var systemPrompt = ipeGetSystemPromptValue() || c.systemPrompt || "You extract concise visual image-generation descriptions from Chinese roleplay text. Output only the final English Description. Do not think aloud. Do not explain.";
 
+    if (shot) shot.system = systemPrompt;
     var body = {
         model: c.model,
         messages: [
             { role: "system", content: systemPrompt },
-            { role: "user", content: buildVisionUserPrompt(text, supplement || "", lockOverride) }
+            { role: "user", content: buildVisionUserPrompt(text, supplement || "", lockOverride, shot) }
         ]
     };
     var imgTemp = ipeCastTemperature();
@@ -9369,6 +9539,7 @@ function ipeScheduleApiRetry(text, supplement, autoInjectNow, targetIdx, retryAt
         setStatus("API 请求失败，10 秒后自动重试一次…", "#d4726a");
     }
 
+    var retryInput = ipeImgTarget((typeof targetIdx === "number" ? targetIdx : currentIdx) + 1);
     var retryChat = ipeChatKey();   // 2.29.10 这 10 秒里换了聊天就不重试
     ipeRetryTimer = setTimeout(function(){
         ipeRetryTimer = null;
@@ -9384,6 +9555,9 @@ function ipeScheduleApiRetry(text, supplement, autoInjectNow, targetIdx, retryAt
             if (processing) {
                 setStatus("自动重试已取消：当前已有新请求进行中", "#888");
                 return;
+            }
+            if (!ipeImgCurrent(retryInput)) {
+                setStatus("自动重试已取消：这一楼已变化", "#888"); return;
             }
             if (autoInjectNow && typeof targetIdx === "number") {
                 var c = ctx();
@@ -10045,6 +10219,7 @@ function createPanel() {
             '<div class="ipe-hint" style="margin-top:6px">锁住的层不重提，原样沿用框里那段；「只重摇这层」= 其余各层临时锁定。场景没换时环境层、基调没变时氛围层，自动沿用本聊天上一楼。模板可用 {Camera} {Env} {Mood} {Chars} {Pose} 单独放置，{Description} 拿剩下的层；只写 {Description} 就是五层拼成一段。下面这框是拼好的整段，直接改也行。</div>'+
         '</div>'+
         '<textarea id="ipe-preview-text" rows="6" placeholder="生成的 Description 将显示在这里…"></textarea>'+
+        ipeRecipeButtons("ipe") +
         '<label>📌 本卡长期指令（最高优先级，每楼都带）</label>'+
         '<textarea id="ipe-card-order" rows="2" placeholder="例：顾寒脖子上的纹身必须提取；陆星河左耳的耳钉必须提取"></textarea>'+
         '<div id="ipe-card-order-info" class="ipe-hint"></div>'+
@@ -10087,6 +10262,7 @@ function createPanel() {
                 '<button id="ipe-ledger-reroll" class="ipe-btn" type="button">\uD83C\uDFB2 重 roll</button>'+
                 '<button id="ipe-ledger-preview-close" class="ipe-btn" type="button">收起</button>'+
             '</div>'+
+            '<button type="button" class="ipe-btn ipe-diff" id="ipe-ledger-diff" hidden>对照压缩前后</button>'+
             '<div id="ipe-ledger-preview-tip" class="ipe-hint"></div>'+
         '</div>'+
         '<div class="ipe-preview-actions">'+
@@ -10691,6 +10867,7 @@ function createDrawer() {
     h += '<div id="iped-layers-box" style="display:none">' + ipeImgLayerRowsHTML("iped", true)
        + '<small style="color:#888">锁住的层不重提；「只重摇这层」= 其余各层临时锁定。环境 / 氛围没变时沿用上一楼。模板可用 {Camera} {Env} {Mood} {Chars} {Pose}，{Description} 拿剩下的层。</small></div>';
     h += '<textarea id="iped-preview-text" class="text_pole" rows="5" placeholder="生成的 Description 将显示在这里…"></textarea>';
+    h += ipeRecipeButtons("iped");
     h += '<label>📌 本卡长期指令（最高优先级，每楼都带）</label><textarea id="iped-card-order" class="text_pole" rows="2" placeholder="例：顾寒脖子上的纹身必须提取；陆星河左耳的耳钉必须提取"></textarea><small id="iped-card-order-info" style="color:#888;display:block"></small>';
     h += '<label>补充指令</label><input type="text" id="iped-supplement" class="text_pole" placeholder="例：这段是冷战不是撒娇">';
     h += '<div style="display:flex;gap:6px;margin-top:4px;align-items:center"><select id="iped-supp-presets" class="text_pole" style="flex:1;min-width:0"><option value="">常用短语…</option></select>';
@@ -10721,6 +10898,7 @@ function createDrawer() {
     h += '<label>\uD83D\uDC40 副 AI 刚才说了什么（可直接改）</label>';
     h += '<textarea id="iped-ledger-preview" class="text_pole" rows="8"></textarea>';
     h += '<div style="display:flex;gap:6px;margin-top:6px;padding-right:6px"><input type="button" id="iped-ledger-adopt" class="menu_button" value="\u2713 采用"><input type="button" id="iped-ledger-reroll" class="menu_button" value="\uD83C\uDFB2 重 roll"><input type="button" id="iped-ledger-preview-close" class="menu_button" value="收起"></div>';
+    h += '<button type="button" class="menu_button ipe-diff" id="iped-ledger-diff" hidden>对照压缩前后</button>';
     h += '<div id="iped-ledger-preview-tip" style="color:#888;font-size:11px;margin-top:4px"></div>';
     h += '</div>';
     h += '<div style="display:flex;gap:6px;margin-top:6px">'
@@ -12599,6 +12777,13 @@ function bindAll() {
         var el = q("#" + id); if (!el) return;
         el.addEventListener("click", function(){ ipeLedgerPreviewKind = ""; ipeLedgerHidePreview(); ipeLedgerStatus("已收起，账本没动", "#888"); });
     });
+    ["ipe","iped"].forEach(function(p) {
+        var keep = q("#" + p + "-shot-save"), list = q("#" + p + "-shot-list");
+        if (keep) keep.addEventListener("click",ipeSaveShot);
+        if (list) list.addEventListener("click",ipeRecipePanel);
+        var b = q("#" + p + "-ledger-diff");
+        if (b) b.addEventListener("click",function(){ ipeShowChanges(p); });
+    });
     ["ipe-ledger-compress","iped-ledger-compress"].forEach(function(id){
         var el = q("#" + id); if (!el || el.__ipeBound) return; el.__ipeBound = true;
         el.addEventListener("click", function(){ ipeLedgerCompress(); });
@@ -12831,6 +13016,9 @@ function bindAll() {
                 try { ipeImgChatGuard(); } catch(eG) {}   // 2.29.10 生图记着的楼号、预览框、排着的自动提取换聊天作废
                 ipeLedgerInlineRemeasure();   // 2.26.3 🐚 住哪重新量：不少卡自带美化样式，楼里怎么排跟着聊天变
                 ipeLedgerChatEpoch++;
+                if (ipeLedgerPreviewKind === "compress" && ipeLedgerCompressBase && ipeLedgerCompressBase.chat !== ipeChatKey()) {
+                    ipeLedgerHidePreview(); ipeLedgerCompressBase = null; ipeLedgerPreviewKind = "";
+                }
                 ipeLedgerLastAutoInput = null;
                 ipeLedgerMirrorDirty = true;   // 换了聊天，「继承」列表里该把上一个聊天算进来
                 setTimeout(function(){
@@ -12996,10 +13184,171 @@ function bindAll() {
 
 /* 2.23.0 顺序：场景五段 → 画风正文 → 公共块 → 收尾句（收尾句放在公共块末尾）。
    模板写了 {Common} 就放那里；没写就插到包裹标签前一行，不是包裹型的追加在末尾。 */
+/* 只在内存留最新一次。取值都来自这次请求和注入，不能从今天的预设反推旧图。
+   收藏库按需打开，只取标题列表和被点开的那一份，不在聊天、设置或导出包里复制配方。 */
+var ipeLastShot = null;
+function ipeShotStyle() {
+    try { ipeCardLockSync(); } catch(eK) {}
+    var tpl = ipeGetActiveTemplateItem(), raw = String((tpl && tpl.value) || cfg().baseTemplate || IPE_DEFAULT_IMAGE_TEMPLATE);
+    var id = cfg().commonInUse;
+    var block = ipeGetCommonBlock(id == null ? tpl && tpl.common : id);
+    return { name: tpl && tpl.name || "默认画风", raw: raw, commonName: block && block.name || "无",
+        common: ipeTemplateCommonText(tpl, raw, null, block || null) };
+}
+function ipeShotFinish(shot, desc, layers, style) {
+    if (!shot) return;
+    shot.style = style;
+    shot.desc = desc;
+    shot.layers = null;
+    if (layers) {
+        shot.layers = {};
+        IPE_IMG_LAYERS.forEach(function(k){ shot.layers[k] = layers[k] || ""; });
+    }
+}
+function ipeShotPrompt(shot) {
+    return ipeRenderShot(shot.style, shot.desc, shot.layers);
+}
+function ipeRecipeStore(op, key, value) {
+    return new Promise(function(resolve, reject) {
+        var scope = cfg().recipeShelf, win = ipeRootWindow() || window;
+        if (!scope && op === "list") { resolve([]); return; }
+        if (!scope && op === "add") {
+            scope = Array.from(win.crypto.getRandomValues(new Uint32Array(4))).join("-");
+            save("recipeShelf",scope);
+        }
+        if (!scope || !win.indexedDB) { reject(new Error("此浏览器未开放本地数据库")); return; }
+        var req = win.indexedDB.open("ipe-recipes-" + scope,1);
+        req.onupgradeneeded = function(){ req.result.createObjectStore("shots"); };
+        req.onerror = function(){ reject(req.error); };
+        req.onsuccess = function() {
+            var db = req.result, result, why;
+            try {
+                var tx = db.transaction("shots", op === "list" || op === "get" ? "readonly" : "readwrite");
+                var store = tx.objectStore("shots");
+                tx.oncomplete = function(){ db.close(); resolve(result); };
+                tx.onabort = function(){ db.close(); reject(why || tx.error || new Error("存储失败")); };
+                if (op === "add") {
+                    var count = store.count();
+                    count.onsuccess = function() {
+                        if (count.result >= 40) { why = new Error("已存满 40 份，请先删除不需要的配方"); tx.abort(); return; }
+                        store.add(value,key);
+                    };
+                } else if (op === "delete") store.delete(key);
+                else {
+                    var read = op === "list" ? store.getAllKeys() : store.get(key);
+                    read.onsuccess = function(){ result = read.result; };
+                }
+            } catch (e) { db.close(); reject(e); }
+        };
+    });
+}
+function ipeSaveShot() {
+    if (processing) { setStatus("请等这次提取完成再收藏", "#c9a227"); return; }
+    if (!ipeLastShot || !ipeLastShot.style || !ipeImgCurrent(ipeImgPreviewInput)) {
+        setStatus("先提取一次。只有本次打开聊天后最新提取的结果能完整收藏。", "#c9a227"); return;
+    }
+    var shot = ipeLastShot, title = shot.style.name + " · 第 " + shot.floor + " 楼";
+    var name = (ipeRootWindow() || window).prompt("收藏到本机浏览器，最多 40 份。给这次提取起个名字",title);
+    if (name == null) return;
+    name = name.trim().slice(0,60) || title;
+    return ipeRecipeStore("add",[Date.now(),name],shot).then(function(){
+        setStatus("已收藏「" + name + "」，在配方夹里查看", "#6ec577");
+    }).catch(function(e){ setStatus("收藏失败 · " + e.message,"#d4726a"); });
+}
+function ipeRecipePanel() {
+    var body = ipeStudioOpen("我的配方夹");
+    function fail(e){ ipeStudioEl(body,"p","操作失败 · " + e.message); }
+    function list(){
+        body.textContent = "";
+        ipeStudioEl(body,"p","只保存在本机浏览器。清理站点数据会清除收藏，重要配方请另行复制。");
+        return ipeRecipeStore("list").then(function(keys){
+            if (!keys.length) ipeStudioEl(body,"p","还没有收藏。提取完成后点「收藏这次」。");
+            keys.reverse().forEach(function(key){
+                var row = ipeStudioEl(body,"article",null,"ipe-studio-bar");
+                ipeStudioButton(row,key[1],function(){
+                    ipeRecipeStore("get",key).then(function(shot){ if (row.isConnected) show(key,shot); }).catch(fail);
+                });
+                ipeStudioEl(row,"small",new Date(key[0]).toLocaleDateString());
+            });
+        }).catch(fail);
+    }
+    function show(key,shot) {
+        if (!shot) { list(); return; }
+        body.textContent = "";
+        var bar = ipeStudioEl(body,"div",null,"ipe-studio-bar");
+        ipeStudioButton(bar,"‹ 全部配方",list);
+        ipeStudioButton(bar,"删除",function(){
+            if ((ipeRootWindow() || window).confirm("删除本机收藏「" + key[1] + "」？")) ipeRecipeStore("delete",key).then(list).catch(fail);
+        });
+        ipeStudioEl(body,"h3",key[1]);
+        ipeStudioEl(body,"p",[shot.style.name, shot.style.commonName, shot.ruleName].join(" · "));
+        var dest = ipeImgTarget(ipeImgUndoIdx()+1);
+        if (dest) {
+            var actions = ipeStudioEl(body,"div",null,"ipe-studio-actions");
+            function apply(useCurrent) {
+                if (processing || !ipeImgCurrent(dest)) { fail(new Error("目标楼已变化或正在提取，请稍后重新打开配方")); return; }
+                if (useCurrent && (!ipeImgPreviewInput || !ipeImgCheckPreview(dest.floor - 1))) {
+                    fail(new Error("请先在目标楼提取一版")); return;
+                }
+                var payload = useCurrent ? ipeResolveInjectPayload("") : shot;
+                if (!payload.desc) { fail(new Error("没有可用描述")); return; }
+                var action = useCurrent ? "保持本次描述，套用收藏的画风和公共块" : "使用收藏的完整生图提示词";
+                var prompt = action + "，替换第 " + dest.floor + " 楼的生图段？如已设置自动出图，可能会产生绘图费用。";
+                if (!(ipeRootWindow() || window).confirm(prompt) || !ipeImgCurrent(dest)) return;
+                try {
+                    var r = reinjectDescToMessage(dest.floor-1,{payload:payload, style:shot.style});
+                    if (r.injected) {
+                        ipeImgPreviewInput = ipeImgTarget(dest.floor);
+                        currentIdx = dest.floor-1; currentDesc = payload.desc; setPreview(currentDesc);
+                        ipeImgLayersFresh = !!payload.layers;
+                        ipeImgSetLayerBoxes(payload.layers || {});
+                        ipeLastShot = useCurrent && ipeLastShot ? Object.assign({},ipeLastShot) : useCurrent ? null : shot;
+                        ipeShotFinish(ipeLastShot,payload.desc,payload.layers,shot.style);
+                        ipeImgUndoPush(currentIdx,payload.desc,payload.layers);
+                        ipeImgUndoRefreshUI();
+                    }
+                    setStatus(r.injected ? "已复用到第 " + dest.floor + " 楼，原预设未改" : "和原来相同，楼里没动","#6ec577");
+                    body.parentNode.remove();
+                } catch(e){ fail(e); }
+            }
+            ipeStudioButton(actions,"复用完整提示词",function(){ apply(false); });
+            if (ipeImgCurrent(ipeImgPreviewInput) && dest.floor === ipeImgPreviewInput.floor)
+                ipeStudioButton(actions,"只套画风与公共块",function(){ apply(true); });
+            ipeStudioEl(body,"small","只处理第 " + dest.floor + " 楼。原预设、规则和人物库保持不变。");
+        }
+        function field(title,text){
+            if (!text) return;
+            var fold = ipeStudioEl(body,"details");
+            ipeStudioEl(fold,"summary",title);
+            var b = ipeStudioButton(fold,"复制",function(){ ipeCopyText(text,function(ok){ b.textContent = ok ? "已复制" : "请长按下方文字复制"; }); });
+            ipeStudioEl(fold,"p",text);
+        }
+        field("完整生图提示词",ipeShotPrompt(shot));
+        if (shot.layers) IPE_IMG_LAYERS.forEach(function(k){ field(IPE_IMG_LAYER_LABEL[k],shot.layers[k]); });
+        else field("描述",shot.desc);
+        field("画风模板",shot.style.raw);
+        field("公共块",shot.style.common);
+        field("本次骰子",shot.rolls);
+        field("本次提取规则",shot.rule);
+        if (shot.ruleSource !== shot.rule) field("掷骰前的提取规则",shot.ruleSource);
+        field("锚点快照",shot.anchors);
+        field("系统提示",shot.system);
+        field("本卡长期指令",shot.order);
+        field("补充指令",shot.supplement);
+    }
+    return list();
+}
+function ipeRecipeButtons(p) {
+    var cls = p === "ipe" ? "ipe-btn" : "menu_button";
+    return '<div class="ipe-studio-actions"><button type="button" class="' + cls + '" id="' + p + '-shot-save">☆ 收藏这次</button>'
+        + '<button type="button" class="' + cls + '" id="' + p + '-shot-list">配方夹</button></div>';
+}
+
 function buildInjectTag(desc, layers) {
-    try { ipeCardLockSync(); } catch(eK) {}   // 2.31.0 换聊天事件漏了也按这张卡锁的画风来
-    var raw = ipeGetTemplateValue() || cfg().baseTemplate || IPE_DEFAULT_IMAGE_TEMPLATE;
-    var common = ipeTemplateCommonText(ipeGetActiveTemplateItem(), raw);
+    return ipeRenderShot(ipeShotStyle(),desc,layers);
+}
+function ipeRenderShot(style, desc, layers) {
+    var raw = style.raw, common = style.common;
     var tag = ipeBuildInjectTagCore(ipeApplyCommonPlaceholder(raw, common), desc, layers);
     if (common && raw.indexOf(IPE_COMMON_PH) < 0) tag = ipeInsertCommonAuto(tag, common, ipeImgTemplateEnvelope(raw));
     return tag;
@@ -13036,6 +13385,9 @@ function ipeRememberInjectTag(msg, tag, desc, layers) {
            不再存一份几 KB 的原文副本（楼里本来就有一份）；不是包裹型的才存原文。 */
         var envName = ipeImgTemplateEnvelope(tag);
         msg.extra.ipe_inject_env = envName || "";
+        if (msg.swipe_id != null) msg.extra.ipe_inject_swipe = msg.swipe_id;
+        else delete msg.extra.ipe_inject_swipe;
+        if (ipeImgPreviewInput && ipeImgPreviewInput.msg === msg && ipeImgPreviewInput.swipe === msg.swipe_id) ipeImgPreviewInput.text = msg.mes;
         if (envName) delete msg.extra.ipe_inject_tag; else msg.extra.ipe_inject_tag = String(tag || "");
         // 2.16.0 连描述和五层一起记：翻到哪楼都能按新模板重拼，刷新页面也不丢
         // 2.29.9 整段就是五层拼起来的（平时都是）就只记五层，读的时候再拼；整段被手改过、跟五层不一样的才两份都记。空层不记。聊天文件每楼少存一份
@@ -13051,6 +13403,7 @@ function ipeInjectRecord(msg) {
     try {
         var ex = msg && msg.extra;
         if (!ex) return null;
+        if (ex.ipe_inject_swipe != null && msg.swipe_id !== ex.ipe_inject_swipe) return null;
         var ly = (ex.ipe_inject_layers && typeof ex.ipe_inject_layers === "object" && ipeImgJoinLayers(ex.ipe_inject_layers)) ? ex.ipe_inject_layers : null;
         var desc = String(ex.ipe_inject_desc || "").trim() ? String(ex.ipe_inject_desc) : (ly ? ipeImgJoinLayers(ly) : "");
         if (!desc.trim()) return null;
@@ -13107,7 +13460,8 @@ function injectDescToMessage(desc, targetIdx) {
     var msg = c.chat[idx];
     if (!msg) throw new Error("消息不存在");
 
-    var tag = buildInjectTag(desc, layers);
+    var style = ipeShotStyle(), tag = ipeRenderShot(style,desc,layers);
+    if (ipeImgCurrent(ipeImgPreviewInput) && ipeImgPreviewInput.floor === idx + 1) ipeShotFinish(ipeLastShot, desc, layers, style);
     if (String(msg.mes || "").indexOf(tag) >= 0) {
         return { injected: false, reason: "duplicate", tag: tag };
     }
@@ -13185,7 +13539,9 @@ function reinjectDescToMessage(targetIdx, opts) {
     } catch(ePT) {}
     stripped = ipeLedgerStripImageTag(stripped);
     var oldTail = ipeDrawTailOf(before, stripped);   // 2.25.0 被剥掉的那截旧块：楼里显示的是酒馆重画过的样子时，按它认
-    var tag = buildInjectTag(p.desc, p.layers);
+    var style = opts.style || ipeShotStyle(), tag = ipeRenderShot(style,p.desc,p.layers);
+    if (!opts.style && !opts.preferRecord && ipeImgCurrent(ipeImgPreviewInput) && ipeImgPreviewInput.floor === idx + 1)
+        ipeShotFinish(ipeLastShot,p.desc,p.layers,style);
     var next = stripped.replace(/\s+$/, "") + "\n\n" + tag;
     if (next === before) return { injected: false, reason: "same", tag: tag, idx: idx, replaced: false };
 
@@ -13466,6 +13822,7 @@ function onReinject() {
     try {
         ipeImgChatGuard();
         if (currentIdx >= 0 && !ipeImgIdxAlive(currentIdx)) ipeImgDropIdx();   // 2.29.10 记着的那楼没了：按现在最后一条 AI 楼自己的记录来
+        if (!ipeImgCheckPreview(currentIdx)) { setStatus("回复已变，请重新提取", "#c9a227"); return; }
         var r = reinjectDescToMessage(currentIdx);
         var nm = String((ipeGetActiveTemplateItem() || {}).name || "");
         if (r.injected) {
@@ -13519,11 +13876,34 @@ function ipeIdleStatusText() { return cfg().enabled ? "等待新消息…" : IPE
    同一个聊天重新载入（没换卡）不算换，什么都不动。
    ============================================================ */
 var ipeImgChatSeen = null;
+// 酒馆在同一聊天重新加载时也发 CHAT_CHANGED。只在真正离开聊天时递增，来回切换仍会作废。
+var ipeImgPreviewInput = null, ipeImgEpoch = 0;
+function ipeImgTarget(floor) {
+    var m = (ctx().chat || [])[floor - 1];
+    return m ? {chat:ipeChatKey(), epoch:ipeImgEpoch, floor:floor, msg:m, swipe:m.swipe_id, text:String(m.mes || "")} : null;
+}
+function ipeImgCurrent(input) {
+    if (!input || input.epoch !== ipeImgEpoch || input.chat !== ipeChatKey()) return false;
+    var m = (ctx().chat || [])[input.floor - 1];
+    return m === input.msg && !m.is_user && m.is_system !== true && m.swipe_id === input.swipe && String(m.mes || "") === input.text;
+}
+function ipeImgCheckPreview(idx) {
+    if (!ipeImgPreviewInput) return true;
+    if (ipeImgCurrent(ipeImgPreviewInput)) return idx == null || idx + 1 === ipeImgPreviewInput.floor;
+    ipeImgPreviewInput = null; ipeLastShot = null;
+    currentDesc = ""; ipeImgLayersFresh = false;
+    setPreview(""); ipeImgSetLayerBoxes({});
+    setBtns(true, false);
+    return false;
+}
 function ipeImgChatGuard() {
     var k = ipeChatKey();
     if (ipeImgChatSeen === null) { ipeImgChatSeen = k; return false; }
     if (k === ipeImgChatSeen) return false;
     ipeImgChatSeen = k;
+    ipeImgEpoch++;
+    var studio = q("#ipe-studio"); if (studio) studio.remove();
+    ipeImgPreviewInput = null; ipeLastShot = null;
     try { ipeLog("系统", "换了聊天：" + ipeLedgerChatLabel() + "（生图记着的楼号、预览框、排着的自动提取作废）"); } catch(eLg) {}
     currentIdx = -1; currentDesc = ""; pendingAutoIdx = -1;
     if (autoTimer) { try { clearTimeout(autoTimer); } catch(e) {} autoTimer = null; }
@@ -13542,6 +13922,7 @@ function ipeImgIdxAlive(i) {
 }
 /* 记着的那楼没了（删过楼）：预览框里是它的，不能贴给别的楼 */
 function ipeImgDropIdx() {
+    ipeImgPreviewInput = null; ipeLastShot = null;
     currentIdx = -1; currentDesc = ""; ipeImgLayersFresh = false;
     try { setPreview(""); } catch(e) {}
     try { ipeImgUndoRefreshUI(); } catch(eU) {}
@@ -13764,8 +14145,16 @@ function ipeGuideGo(step, p) {
    ============================================================ */
 var IPE_IMG_UNDO_META_KEY = "ipe_img_undo_v1";
 var IPE_IMG_UNDO_KEEP = 3, IPE_IMG_UNDO_FLOORS = 3;
+var ipeImgSigCache = null;
 function ipeImgUndoSig(idx) {
-    try { var m = (ctx().chat || [])[idx]; return m ? ipeLedgerTextSig(m.mes) + "|" + (m.swipe_id == null ? "" : m.swipe_id) : ""; } catch(e) { return ""; }
+    try {
+        var m = (ctx().chat || [])[idx]; if (!m) return "";
+        var c = ipeImgSigCache;
+        if (c && c.text === m.mes && c.swipe === m.swipe_id) return c.sig;
+        var sig = ipeLedgerTextSig(m.mes) + "|" + (m.swipe_id == null ? "" : m.swipe_id);
+        ipeImgSigCache = { text: m.mes, swipe: m.swipe_id, sig: sig };
+        return sig;
+    } catch(e) { return ""; }
 }
 function ipeImgUndoDesc(it) { return it ? String(it.l ? ipeImgJoinLayers(it.l) : (it.d || "")).trim() : ""; }
 function ipeImgUndoItem(desc, layers, at) {
@@ -13785,14 +14174,14 @@ function ipeImgUndoList(idx) {
         return f.items;
     } catch(e) { return []; }
 }
-function ipeImgUndoPush(idx, desc, layers, stamp) {
+function ipeImgUndoPush(idx, desc, layers, stamp, knownSig) {
     try {
         idx = Number(idx); desc = String(desc || "").trim();
         var root = ipeMetaRoot(), msg = (ctx().chat || [])[idx];
         if (!root || !msg || !desc) return false;
         var v = root[IPE_IMG_UNDO_META_KEY];
         if (!v || typeof v !== "object" || !v.floors || typeof v.floors !== "object") v = root[IPE_IMG_UNDO_META_KEY] = { floors: {} };
-        var k = String(idx + 1), sig = ipeImgUndoSig(idx), f = v.floors[k];
+        var k = String(idx + 1), sig = knownSig || ipeImgUndoSig(idx), f = v.floors[k];
         if (!f || f.sig !== sig || !Array.isArray(f.items)) f = v.floors[k] = { sig: sig, items: [] };
         if (!f.items.length) {
             /* 头一回记这楼：楼里要是已经贴着一段（以前提的、别的版本提的），先把它记成「之前那次」，不然一重新生成它就没了 */
@@ -13846,6 +14235,8 @@ function ipeImgUndoUse(n, idx) {
     var layers = (it.l && ipeImgLayeredOn()) ? Object.assign({ envFloor: it.ef || idx + 1, moodFloor: it.mf || idx + 1 }, it.l) : null;
     var desc = ipeImgUndoDesc(it), when = ipeImgUndoTime(it);
     var gback = ""; try { gback = ipeGachaRestore(it); } catch(eGa) {}   // 2.50.0 那次是盲盒抽的：画风、公共块先换回当时的，再去换楼里那段
+    ipeLastShot = null;
+    ipeImgPreviewInput = ipeImgTarget(idx + 1);
     currentIdx = idx; currentDesc = desc; setPreview(desc);
     if (layers) { ipeImgSetLayerBoxes(layers); ipeImgLayersSave(layers, idx + 1); ipeImgLayersFresh = true; }
     else ipeImgLayersFresh = false;
@@ -13870,6 +14261,7 @@ function ipeImgUndoUse(n, idx) {
 }
 /* 主按钮下面那一小排：有更早的结果才露出来 */
 function ipeImgUndoRefreshUI() {
+    ipeImgCheckPreview();
     var idx = ipeImgUndoIdx(), items = idx >= 0 ? ipeImgUndoList(idx) : [];
     ["ipe", "iped"].forEach(function(p){
         var anchor = q("#" + p + "-btn-extract"); if (!anchor) return;
@@ -13912,13 +14304,25 @@ async function runExtract(text, supplement, autoInjectNow, targetIdx, retryAttem
     var startText = retryAttempt > 0 ? "正在自动重试提取…" : (ipeImgLayeredOn() ? "正在分层提取…" : "正在提取…");
     setStatus(startText,"#6ec577"); setBtns(false,false);
     var layerNote = "";
-    var chatAtStart = ipeChatKey(), floorAtStart = (typeof targetIdx === "number" ? targetIdx : currentIdx) + 1;   // 2.29.10 回来时聊天换了就作废
+    ipeImgCheckPreview();
+    targetIdx = typeof targetIdx === "number" ? targetIdx : currentIdx;
+    var floorAtStart = targetIdx + 1, input = ipeImgTarget(floorAtStart), chatAtStart = ipeChatKey();   // 2.29.10 回来时聊天换了就作废
     /* 2.50.0 🎲 盲盒：头一回进来抽一次（三样都关着时这里一步都不多走）；接口报错自动重试、只重提某一层，不重抽 */
     var gachaNote = "";
     try { gachaNote = lockOverride ? "" : (retryAttempt === 0 ? ipeGachaBeforeExtract(floorAtStart) : ipeGachaRetryNote(floorAtStart)); } catch(eGa) {}
     try {
-        var desc = await callAPI(text, supplement||"", lockOverride, startText);   // 2.26.0 状态行接着这句往后报进度
-        if (ipeChatKey() !== chatAtStart) throw new Error("chat switched");
+        var shot = { floor: floorAtStart };
+        var desc = await callAPI(text, supplement||"", lockOverride, startText, shot);   // 2.26.0 状态行接着这句往后报进度
+        if (!ipeImgCurrent(input)) throw new Error("image source changed");
+        var sig = ipeImgUndoSig(targetIdx);
+        var cue = "";
+        if (shot.continuity || /<\s*continuity\s*>/i.test(desc)) {
+            var memo = ipeCastTakeTag(desc, "continuity");
+            desc = memo.s.trim();
+            if (shot.continuity && memo.v && !/^(?:none|无|没有)[。.]?$/i.test(memo.v)) {
+                cue = ipeImgIsNoChange(memo.v) ? shot.prev.cue : memo.v.replace(/<[^>]*>/g, "").replace(/\s+/g," ").trim().slice(0,200);
+            }
+        }
         var cast = ipeCastProcess(desc);
         var castPending = !!(cast && cast.block), undoLayers = null;
         if (cast) desc = cast.text;
@@ -13927,7 +14331,8 @@ async function runExtract(text, supplement, autoInjectNow, targetIdx, retryAttem
             if (parsed.found > 0) {
                 var floorNo = (typeof targetIdx === "number" ? targetIdx : currentIdx) + 1;
                 var locks = ipeImgLocks(lockOverride);
-                var merged = ipeImgMergeLayers(parsed, ipeImgPrevLayers(locks), locks, floorNo);
+                var merged = ipeImgMergeLayers(parsed, shot.prev || {}, locks, floorNo);
+                if (cue && cfg().imgContinuity && shot.cueEpoch === ipeCueEpoch) merged.cue = cue;
                 if (cast && !(locks && locks.chars)) {
                     /* 人物锁：人物层 = 原样的外貌段 + 副 AI 写的此刻状态。锁着的人物层原样不动。
                        副 AI 这层没写，就不拿上一楼的表情顶替（那是上一楼的戏），只留外貌段。 */
@@ -13937,7 +14342,7 @@ async function runExtract(text, supplement, autoInjectNow, targetIdx, retryAttem
                 }
                 castPending = false;
                 ipeImgSetLayerBoxes(merged);
-                ipeImgLayersSave(merged, floorNo);
+                ipeImgLayersSave(merged, floorNo, sig);
                 desc = ipeImgJoinLayers(merged);
                 ipeImgLayersFresh = true; undoLayers = merged;
                 layerNote = merged.notes.length ? "（" + merged.notes.join("，") + "）" : "（五层齐全）";
@@ -13949,8 +14354,12 @@ async function runExtract(text, supplement, autoInjectNow, targetIdx, retryAttem
         if (castPending) desc = cast.block + " " + desc;
         if (cast) { layerNote += "（" + cast.note + "）"; try { ipeCastRefreshUI(); } catch(eC) {} }
         layerNote += gachaNote;
+        ipeImgPreviewInput = input;
+        delete shot.prev; delete shot.cueEpoch;
+        ipeLastShot = shot;
+        if (!autoInjectNow) ipeShotFinish(shot,desc,undoLayers,ipeShotStyle());
         currentDesc = desc; setPreview(desc);
-        try { ipeImgUndoPush(typeof targetIdx === "number" ? targetIdx : currentIdx, desc, undoLayers, ipeGachaStamp()); } catch(eU) {}   // 2.42.0 后悔药：先记一笔，再去换楼里那段
+        try { ipeImgUndoPush(targetIdx, desc, undoLayers, ipeGachaStamp(), sig); } catch(eU) {}   // 2.42.0 后悔药：先记一笔，再去换楼里那段
         try { if (cfg().guideState === "show" && cfg().guideTested !== true) save("guideTested", true); } catch(eG) {}   // 2.44.0 真提取成功了，接口当然是通的
 
         if (autoInjectNow) {
@@ -13983,6 +14392,10 @@ async function runExtract(text, supplement, autoInjectNow, targetIdx, retryAttem
             // 2.29.10 提取在路上人换了聊天：那份是上一个聊天的，不贴、不进预览框、不重试
             ipeImgChatGuard();
             setStatus("换了聊天：上一个聊天第 " + floorAtStart + " 楼的提取作废了，没注入", "#c9a227");
+            setBtns(true,false); if(ball)ball.classList.remove("processing");
+        } else if (!ipeImgCurrent(input)) {
+            ipeImgCheckPreview();
+            setStatus("第 " + floorAtStart + " 楼已换回复、改动或删除，旧结果已丢弃。", "#c9a227");
             setBtns(true,false); if(ball)ball.classList.remove("processing");
         } else {
         console.error("[IPE]",e);
@@ -14027,6 +14440,7 @@ async function onRerollLayer(layer) {
 
 function onInject() {
     ipeImgChatGuard();
+    if (!ipeImgCheckPreview(currentIdx)) { setStatus("回复已变，请重新提取", "#c9a227"); return; }
     if(currentIdx<0) { setStatus("预览框里没有这个聊天的提取结果：先点「手动提取」或「重新生成」", "#c9a227"); return; }
     try {
         var result = injectDescToMessage("", currentIdx);

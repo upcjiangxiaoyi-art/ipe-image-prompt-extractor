@@ -1,15 +1,16 @@
 {
   "name": "ipe-image-prompt-extractor",
-  "version": "2.54.0",
+  "version": "2.55.0",
   "private": true,
   "scripts": {
-    "test": "node ledger.test.js",
+    "test": "node ledger.test.js && node studio.test.js",
     "test:ui": "node ui.test.js",
     "test:performance": "node performance.test.js",
     "test:dedup": "node dedup.test.js",
     "test:cast": "node cast.test.js",
     "test:smooth": "node smooth.test.js",
-    "test:stream": "node stream.test.js"
+    "test:stream": "node stream.test.js",
+    "test:studio": "node studio.test.js"
   },
   "devDependencies": {
     "jsdom": "26.1.0"
