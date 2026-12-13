@@ -613,9 +613,16 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
         const host52 = { ipe: d.querySelector('#ipe-section-bind'), iped: d.querySelector('#ipe-drawer [data-ipe-tab="bind"]') };
         for (const prefix of ['ipe', 'iped']) {
             check(!!host52[prefix] && ['on', 'card', 'preset', 'sum', 'pick', 'status', 'all', 'adopt'].every(k => host52[prefix].querySelector('#' + prefix + '-bind-' + k)), prefix + ' 第三页控件齐全，都在第三页里');
+            check(['on', 'sum', 'pick', 'status'].every(k => host52[prefix].querySelector('#' + prefix + '-wb-' + k)) && /全局世界书跟着这张卡/.test(host52[prefix].querySelector('#' + prefix + '-wb-on').closest('label').textContent)
+                && !!(host52[prefix].querySelector('#' + prefix + '-bind-pick').compareDocumentPosition(host52[prefix].querySelector('#' + prefix + '-wb-on')) & 4) && !!(host52[prefix].querySelector('#' + prefix + '-wb-status').compareDocumentPosition(host52[prefix].querySelector('#' + prefix + '-bind-all')) & 4),
+                prefix + ' 2.56.0 第三页多一张「📚 全局世界书」：开关、小结、「☑ 世界书开关」、状态行，排在预设那张卡下面、「绑过的卡」上面');
         }
+        const ovw56 = d.querySelector('#ipe-card-ov [data-ov="wb"]');
+        check(!!ovw56 && ovw56.previousElementSibling.getAttribute('data-ov') === 'preset' && ovw56.nextElementSibling.getAttribute('data-ov') === 'note' && ovw56.querySelector('button.ipe-card-k').textContent === '世界书'
+            && !!ovw56.querySelector('button.ipe-card-v') && !!ovw56.querySelector('button.ipe-card-lock') && !!ovw56.querySelector('.ipe-card-tip') && !ovw56.querySelector('select') && /「世界书」那行锁的是酒馆的全局世界书/.test(d.querySelector('#ipe-section-card .ipe-hint').textContent),
+            '2.56.0 小面板「这张卡」里，「预设」下面多一行「世界书」：名字、开着几本、小锁、一行小字；下面的说明讲了它锁的是什么');
         const ovp54 = d.querySelector('#ipe-card-ov [data-ov="preset"]');
-        check(!!ovp54 && ovp54.previousElementSibling.getAttribute('data-ov') === 'lrule' && ovp54.nextElementSibling.getAttribute('data-ov') === 'note' && ovp54.querySelector('button.ipe-card-k').textContent === '预设'
+        check(!!ovp54 && ovp54.previousElementSibling.getAttribute('data-ov') === 'lrule' && ovp54.nextElementSibling.getAttribute('data-ov') === 'wb' && ovp54.querySelector('button.ipe-card-k').textContent === '预设'
             && !!ovp54.querySelector('button.ipe-card-v') && !!ovp54.querySelector('button.ipe-card-lock') && !!ovp54.querySelector('.ipe-card-tip') && !d.querySelector('#iped-card-ov') && /单独锁，不算在五样里/.test(d.querySelector('#ipe-section-card .ipe-hint').textContent),
             '2.54.0 小面板「这张卡」里，挂账规则下面多一行「预设」：名字、现在用的预设、小锁、一行小字；用的是总览原来那套行样式；下面的说明讲了它单独锁');
         w.ui.ipeSetActiveTab('bind');

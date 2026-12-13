@@ -36,7 +36,8 @@ function makeTavern(floors) {
             MESSAGE_RECEIVED: "MESSAGE_RECEIVED", MESSAGE_SWIPED: "MESSAGE_SWIPED",
             MESSAGE_DELETED: "MESSAGE_DELETED", MESSAGE_EDITED: "MESSAGE_EDITED", CHAT_CHANGED: "CHAT_CHANGED",
             GENERATION_ENDED: "GENERATION_ENDED", GENERATION_STOPPED: "GENERATION_STOPPED",
-            OAI_PRESET_CHANGED_BEFORE: "OAI_PRESET_CHANGED_BEFORE", OAI_PRESET_CHANGED_AFTER: "OAI_PRESET_CHANGED_AFTER", SETTINGS_UPDATED: "SETTINGS_UPDATED", PRESET_RENAMED: "PRESET_RENAMED"   // 2.52.0 预设绑卡盯的几个
+            OAI_PRESET_CHANGED_BEFORE: "OAI_PRESET_CHANGED_BEFORE", OAI_PRESET_CHANGED_AFTER: "OAI_PRESET_CHANGED_AFTER", SETTINGS_UPDATED: "SETTINGS_UPDATED", PRESET_RENAMED: "PRESET_RENAMED",   // 2.52.0 预设绑卡盯的几个
+            WORLDINFO_SETTINGS_UPDATED: "WORLDINFO_SETTINGS_UPDATED"   // 2.56.0 全局世界书锁
         },
         chatMetadata: {},
         characters: [{ name: "苑无忧", avatar: "yuan.png" }, { name: "顾寒", avatar: "gu.png" }], characterId: 0, groupId: null, name2: "苑无忧",
@@ -4762,7 +4763,7 @@ await (async () => {
     ok(fp.pm.getSelectedPresetName() === "甲" && fp.all() === "101001" && rec("char:yuan.png", "甲") === A3 && rec("char:gu.png", "乙") === B1, "预设换到一半又连着换卡：等它载入完才摆条目，摆的是这张卡的单子；两张卡记的东西都没被半路的样子串改", fp.pm.getSelectedPresetName() + " " + fp.all() + " " + st.presetBindJson);
     await enter(1);
     ok(fp.pm.getSelectedPresetName() === "乙" && fp.all() === "10001", "换到第二张卡：换成「乙」，照它的单子摆（「日常向」关着）", fp.all());
-    ok(/▸ 顾寒 · 「乙」 · 开着 2 \/ 5 条/.test(d.querySelector("#ipe-bind-all").textContent) && /苑无忧 · 「甲」 · 开着 3 \/ 6 条/.test(d.querySelector("#ipe-bind-all").textContent), "「绑过的卡」列出两张，标出现在这张，写着各自开着几条", d.querySelector("#ipe-bind-all").textContent);
+    ok(/▸ 顾寒 · 预设「乙」 开着 2 \/ 5 条/.test(d.querySelector("#ipe-bind-all").textContent) && /苑无忧 · 预设「甲」 开着 3 \/ 6 条/.test(d.querySelector("#ipe-bind-all").textContent), "「绑过的卡」列出两张，标出现在这张，写着各自开着几条", d.querySelector("#ipe-bind-all").textContent);
 
     // 预设改名：记的名字跟着改
     fp.store["乙改"] = fp.store["乙"]; delete fp.store["乙"];
@@ -4843,7 +4844,7 @@ await (async () => {
         const cell = c => row().querySelector(c).textContent;
         const ovTitle = () => bd.querySelector("#ipe-card-ov-title").textContent;
         const kinds = Array.from(bd.querySelectorAll("#ipe-card-ov .ipe-card-row")).map(r => r.getAttribute("data-ov")).join();
-        ok(kinds === "anchor,tpl,common,rule,lrule,preset,note,order" && cell(".ipe-card-k") === "预设" && cell(".ipe-card-v") === "甲" && cell(".ipe-card-lock") === "🔓 没锁" && !row().querySelector("select"),
+        ok(kinds === "anchor,tpl,common,rule,lrule,preset,wb,note,order" && cell(".ipe-card-k") === "预设" && cell(".ipe-card-v") === "甲" && cell(".ipe-card-lock") === "🔓 没锁" && !row().querySelector("select"),
             "总览里五把锁下面多一行「预设」：写着酒馆现在用的是哪套，右边一把小锁（没锁）", kinds + " / " + cell(".ipe-card-v") + " / " + cell(".ipe-card-lock"));
         // 「五样全锁」不碰预设：锁了预设，进卡会替你换酒馆的预设，得自己点头
         bd.querySelector("#ipe-card-lock-all").click();
@@ -4891,6 +4892,260 @@ await (async () => {
         b.w.eval("ipeCardOverviewRefresh")();
         const prow = b.w.document.querySelector('#ipe-card-ov [data-ov="preset"]');
         ok(prow.querySelector(".ipe-card-v").textContent === "这个酒馆版本用不了" && prow.querySelector(".ipe-card-lock").disabled === true, "老酒馆：总览里「预设」那行写着用不了，小锁点不了");
+    }
+})();
+
+console.log("\n【92】 📚 全局世界书锁（2.56.0）：酒馆的全局世界书是全局一份，换卡不跟着换（古代卡用不着「手机」那本）。第三页锁上以后跟卡走：整张单子记到卡上，进卡照着摆；在「☑ 世界书开关」弹层里勾或者在酒馆里选，自动记；离开锁着的卡去没锁的地方，自动换回平时的样子；没锁过任何卡时什么都不动");
+await (async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const until = async (fn, ms) => { const end = Date.now() + (ms || 8000); while (Date.now() < end) { if (fn()) return true; await wait(20); } return !!fn(); };
+    /* 假酒馆的全局世界书：就是世界书页最上面那个多选。选中项一变（change），酒馆照着记、存设置、发「世界书设置变了」。 */
+    function fakeWorld(b, names, onNames) {
+        const d = b.w.document, sel = d.createElement("select");
+        sel.id = "world_info"; sel.multiple = true; d.body.appendChild(sel);
+        const fw = { sel, changes: 0, saves: 0, selected: [] };
+        const fill = (list, on) => { sel.textContent = ""; list.forEach((n, i) => { const o = d.createElement("option"); o.value = String(i); o.textContent = n; sel.appendChild(o); o.selected = on.includes(n); }); };
+        fill(names, onNames);
+        const opt = n => Array.from(sel.options).find(o => o.textContent === n);
+        const sync = () => { fw.selected = Array.from(sel.options).filter(o => o.selected).map(o => o.textContent); };
+        sync();
+        sel.addEventListener("change", () => { fw.changes++; sync(); fw.saves++; b.tavern.eventSource.emit("WORLDINFO_SETTINGS_UPDATED"); });
+        fw.on = n => (opt(n) ? opt(n).selected : undefined);
+        fw.all = () => Array.from(sel.options).map(o => (o.selected ? "1" : "0")).join("");
+        fw.names = () => Array.from(sel.options).map(o => o.textContent).join();
+        fw.user = async (n, v) => { opt(n).selected = v; sel.dispatchEvent(new b.w.Event("change", { bubbles: true })); await wait(0); };   // 你在酒馆的世界书页里选 / 取消了一本
+        fw.relist = (list) => { const on = fw.selected.slice(); fill(list, on); sync(); };                                                    // 导入 / 删除了世界书：酒馆重排这个多选（不发事件）
+        fw.rename = async (a, c) => {                                                                                                         // 改名：旧的删掉、新的加上，原来开着就重新选上再发一次 change
+            const was = fw.on(a), list = Array.from(sel.options).map(o => (o.textContent === a ? c : o.textContent)), on = fw.selected.filter(x => x !== a);
+            fill(list, on); sync();
+            if (was) { opt(c).selected = true; sel.dispatchEvent(new b.w.Event("change", { bubbles: true })); } else await b.tavern.eventSource.emit("SETTINGS_UPDATED");
+            await wait(0);
+        };
+        return fw;
+    }
+    const BOOKS = ["日常设定", "手机", "古风礼仪", "战斗规则"];
+    const b0 = boot(4); const { w, tavern, F } = b0; const d = w.document;
+    const E = n => w.eval(n);
+    const st = tavern.extensionSettings[F("EXT_NAME")];
+    tavern.characters.push({ name: "沈砚", avatar: "shen.png" });
+    let saves = 0; tavern.saveSettingsDebounced = () => { saves++; };
+    const fw = fakeWorld(b0, BOOKS, ["日常设定", "手机"]);
+    const data = () => JSON.parse(st.wbLockJson || "{}");
+    const rec = card => JSON.stringify(((data().cards || {})[card] || {}).books);
+    const enter = async (i, group) => { tavern.characterId = i; tavern.groupId = group || null; await tavern.eventSource.emit("CHAT_CHANGED"); await E("ipeBindQueue"); };
+    const note = () => d.querySelector("#ipe-wb-status").textContent;
+    const sum = () => d.querySelector("#ipe-wb-sum").textContent;
+    const notices = () => Array.from(d.querySelectorAll(".ipe-notice")).map(n => n.textContent).join("\n");
+    const tick = el => { el.checked = !el.checked; el.dispatchEvent(new w.Event("change", { bubbles: true })); };
+    await until(() => E("ipeBindEpoch") >= 1); await E("ipeBindQueue");
+    const YUAN = "char:yuan.png", GU = "char:gu.png", SHEN = "char:shen.png";
+
+    // 第三页上有没有
+    d.querySelector('#ipe-panel [data-ipe-tabbtn="bind"]').click();
+    ok(["on", "sum", "pick", "status"].every(k => { const e = d.querySelector("#ipe-wb-" + k); return e && e.closest("#ipe-section-bind"); }) && /📚 全局世界书/.test(d.querySelector("#ipe-wb-on").closest(".ipe-desk-card").querySelector("h3").textContent),
+        "第三页多一张「📚 全局世界书」：开关、小结、「☑ 世界书开关」、状态行");
+    ok(/全局世界书跟着这张卡/.test(d.querySelector("#ipe-wb-on").closest("label").textContent) && d.querySelector("#ipe-wb-pick").textContent === "☑ 世界书开关" && d.querySelector("#ipe-wb-pick").disabled === true, "开关叫「全局世界书跟着这张卡」；没锁时「☑ 世界书开关」点不了");
+    ok(/酒馆现在开着 2 \/ 4 本全局世界书/.test(sum()), "没锁的时候：告诉你酒馆现在开着几本", sum());
+    ok(/全局世界书也一样是全局一份/.test(d.querySelector("#ipe-section-bind").textContent) && /自动换回平时的样子/.test(d.querySelector("#ipe-section-bind").textContent), "「这页是干什么的」里讲了世界书锁，讲了离开会换回平时的样子");
+
+    // 一张卡都没锁：什么都不动、什么都不存
+    saves = 0;
+    await enter(1); await enter(0);
+    await fw.user("战斗规则", true); await fw.user("战斗规则", false);
+    await tavern.eventSource.emit("SETTINGS_UPDATED");
+    ok(fw.changes === 2 && saves === 0 && !st.wbLockJson && fw.all() === "1100" && E("ipeWbSeen") === null, "一张卡都没锁：来回换卡、在酒馆里选世界书，插件不拨、不记、设置一次都不多存，连照都不拍");
+    fw.changes = 0;
+
+    // 锁上：整张单子照现在的样子记，不去动酒馆
+    tick(d.querySelector("#ipe-wb-on"));
+    const A0 = '{"日常设定":1,"手机":1,"古风礼仪":0,"战斗规则":0}';
+    ok(data().cards[YUAN] && data().cards[YUAN].on === true && data().cards[YUAN].label === "苑无忧" && rec(YUAN) === A0, "打开开关：每一本现在开着还是关着，整张单子记到这张卡上（按头像认卡）", st.wbLockJson);
+    ok(fw.changes === 0 && fw.all() === "1100", "打开开关只是记，不去动酒馆");
+    ok(data().held === YUAN && JSON.stringify(data().base) === A0, "同时把「平时的样子」拍下来存着，记下酒馆眼下摆的是这张卡的单子（都在设置里，页面重载丢不了）");
+    ok(/全局世界书锁上了/.test(note()) && /开着 2 本、关着 2 本/.test(note()) && /全局世界书 4 本：这张卡开着 2 本、关着 2 本/.test(sum()) && d.querySelector("#ipe-wb-pick").disabled === false,
+        "页面跟着变：状态行说锁上了，小结写着几本开几本关，弹层按钮能点了", note() + " / " + sum());
+
+    // 弹层里勾：勾上 = 开着，当场拨、当场记
+    d.querySelector("#ipe-wb-pick").click();
+    const OV = () => d.getElementById("ipe-zoom-overlay");   // 弹层每开一次都是新的一层，每次现找
+    const boxes = () => Array.from(OV().querySelectorAll(".ipe-bind-item input[type=checkbox]"));
+    const box = n => boxes().find(x => x.getAttribute("data-id") === n);
+    ok(OV() && OV().__ipeZid === "ipe-wb-pick" && /全局世界书 · 「苑无忧」/.test(OV().querySelector(".ipe-zoom-title").textContent) && boxes().length === 4 && boxes().map(x => (x.checked ? "1" : "0")).join("") === "1100",
+        "点「☑ 世界书开关」：弹层列出全部 4 本，开着的勾着", OV() && OV().querySelector(".ipe-zoom-title").textContent);
+    ok(/开着 2 \/ 共 4/.test(OV().querySelector(".ipe-zoom-count").textContent) && OV().querySelectorAll('.ipe-bind-lamp[data-on="1"]').length === 2 && /勾上 = 开着/.test(OV().querySelector(".ipe-bind-tip").textContent), "弹层右上角数着开着几本；每行右边一盏小灯；上面一句话说明");
+    saves = 0;
+    tick(box("手机"));
+    ok(fw.on("手机") === false && fw.changes === 1 && rec(YUAN) === '{"日常设定":1,"手机":0,"古风礼仪":0,"战斗规则":0}', "把「手机」的勾去掉：酒馆里那本真的关了（走酒馆自己那个多选，只发一次 change），这张卡当场记下", rec(YUAN) + " / " + fw.changes);
+    ok(box("手机").closest(".ipe-bind-item").querySelector(".ipe-bind-lamp").getAttribute("data-on") === "0" && /开着 1 \/ 共 4/.test(OV().querySelector(".ipe-zoom-count").textContent), "那一行的小灯变「关」，右上角的数跟着变");
+    tick(box("古风礼仪"));
+    ok(fw.all() === "1010" && rec(YUAN) === '{"日常设定":1,"手机":0,"古风礼仪":1,"战斗规则":0}' && JSON.stringify(data().base) === A0, "再勾上「古风礼仪」：开了、记了；「平时的样子」没被带着改");
+    OV().querySelector(".ipe-zoom-close").click();
+    ok(/全局世界书改了 2 本/.test(note()) && /开着 2 本、关着 2 本/.test(note()), "关弹层：状态行报改了几本", note());
+
+    // 离开锁着的卡，去没锁的卡：换回平时的样子
+    fw.changes = 0;
+    await enter(1);
+    ok(fw.all() === "1100" && fw.changes === 1 && data().held === "" && data().base === null, "换到没锁的卡：全局世界书自动换回平时的样子（手机开回来、古风礼仪关掉），只发一次 change", fw.all() + " / " + st.wbLockJson);
+    ok(/换回平时的样子/.test(note()) && /开了 手机/.test(note()) && /关了 古风礼仪/.test(note()) && /世界书跟卡/.test(notices()), "状态行和通知卡都说了：换回平时的样子，开了哪本关了哪本", note());
+    ok(d.querySelector("#ipe-wb-on").checked === false && /酒馆现在开着 2 \/ 4 本/.test(sum()), "没锁的卡上，开关是关的");
+
+    // 没锁的卡上在酒馆里改 = 改「平时的样子」，不记到任何卡上
+    await fw.user("战斗规则", true);
+    ok(rec(YUAN) === '{"日常设定":1,"手机":0,"古风礼仪":1,"战斗规则":0}' && fw.all() === "1101", "在没锁的卡上从酒馆里开一本：不记到锁着的那张卡头上");
+
+    // 再进锁着的卡：照它的单子摆；平时的样子重新拍（带上刚才新开的那本）
+    fw.changes = 0;
+    await enter(0);
+    ok(fw.all() === "1010" && fw.changes === 1 && data().held === YUAN && JSON.stringify(data().base) === '{"日常设定":1,"手机":1,"古风礼仪":0,"战斗规则":1}', "回到锁着的卡：照这张卡记的摆（手机关、古风礼仪开、战斗规则关）；进来前的样子拍成新的「平时」", fw.all() + " / " + JSON.stringify(data().base));
+    ok(/照这张卡记的摆好了/.test(note()) && /关了 手机、战斗规则/.test(note()) && /开了 古风礼仪/.test(note()), "状态行说摆了哪几本", note());
+
+    // 同一张卡换个聊天：已经是这张卡的样子，什么都不动
+    fw.changes = 0; saves = 0;
+    await enter(0);
+    ok(fw.changes === 0 && saves === 0 && /没什么要动的/.test(note()), "锁着的卡上换聊天：已经是它的样子，不拨、不存", note() + " / " + saves);
+
+    // 锁着的卡上直接在酒馆里选：自动记到这张卡
+    await fw.user("战斗规则", true);
+    ok(rec(YUAN) === '{"日常设定":1,"手机":0,"古风礼仪":1,"战斗规则":1}' && /记到「苑无忧」上了/.test(note()) && /开了 战斗规则/.test(note()) && JSON.stringify(data().base) === '{"日常设定":1,"手机":1,"古风礼仪":0,"战斗规则":1}',
+        "在锁着的卡上从酒馆的世界书页里开一本：自动记到这张卡上，「平时的样子」不变", note());
+    await fw.user("战斗规则", false);
+
+    // 两张锁着的卡之间换：各摆各的，「平时」不被第一张卡的样子盖掉
+    await enter(2);
+    ok(fw.all() === "1101" && data().held === "", "先到第三张卡（没锁）：换回平时的样子");
+    tick(d.querySelector("#ipe-wb-on"));
+    tick(d.querySelector("#ipe-wb-on")); tick(d.querySelector("#ipe-wb-on"));   // 关一下再开：不出岔子
+    d.querySelector("#ipe-wb-pick").click();
+    tick(box("日常设定"));
+    OV().querySelector(".ipe-zoom-close").click();
+    ok(rec(SHEN) === '{"日常设定":0,"手机":1,"古风礼仪":0,"战斗规则":1}' && fw.all() === "0101" && JSON.stringify(data().base) === '{"日常设定":1,"手机":1,"古风礼仪":0,"战斗规则":1}', "第三张卡也锁上，弹层里关掉「日常设定」", rec(SHEN));
+    await enter(0);
+    ok(fw.all() === "1010" && data().held === YUAN && JSON.stringify(data().base) === '{"日常设定":1,"手机":1,"古风礼仪":0,"战斗规则":1}', "从一张锁着的卡直接换到另一张锁着的卡：照后一张的摆；「平时的样子」还是原来那份，没被前一张卡的样子盖掉", fw.all() + " / " + JSON.stringify(data().base));
+    await enter(2);
+    ok(fw.all() === "0101" && data().held === SHEN, "换回去：照第三张卡的摆");
+    await enter(1);
+    ok(fw.all() === "1101" && data().held === "" && data().base === null, "再到没锁的卡：换回平时的样子");
+
+    // 关掉聊天（没有卡了）：也换回平时的样子
+    await enter(0);
+    await enter(undefined);
+    ok(fw.all() === "1101" && data().held === "", "从锁着的卡退到没开聊天：也换回平时的样子（这时候在酒馆里改世界书，改的是平时那套）");
+
+    // 群聊也能锁
+    tavern.groups = [{ id: "g1", name: "三人行" }];
+    await enter(0, "g1");
+    tick(d.querySelector("#ipe-wb-on"));
+    ok(data().cards["group:g1"] && data().cards["group:g1"].on && data().cards["group:g1"].label === "三人行" && rec(YUAN) === '{"日常设定":1,"手机":0,"古风礼仪":1,"战斗规则":0}', "群聊按群认：锁记在这个群上，不串到群里那张角色卡上");
+    tick(d.querySelector("#ipe-wb-on"));
+    ok(data().cards["group:g1"].on === false && data().held === "" && /解锁了/.test(note()), "解锁：这张卡停着");
+
+    // 弹层开着的时候卡被换掉：不照着拨
+    await enter(0);
+    d.querySelector("#ipe-wb-pick").click();
+    tavern.characterId = 2; tavern.groupId = null;   // 弹层还开着，卡已经不是那张了（换成了另一张也锁着的卡）
+    fw.changes = 0; const shen0 = rec(SHEN);
+    tick(box("手机"));
+    ok(box("手机").checked === false && fw.changes === 0 && fw.on("手机") === false && rec(SHEN) === shen0 && /没拨成/.test(OV().querySelector(".ipe-bind-tip").textContent), "弹层开着时卡被换掉了：这一下不拨，不记到后来那张卡头上，勾退回去，红字说明");
+    OV().querySelector(".ipe-zoom-close").click();
+    tavern.characterId = 0;
+
+    // 后来导入的书：单子里没有，不去动它，按眼前的样子补记；删掉的书从单子里清掉
+    fw.relist(["日常设定", "手机", "古风礼仪", "战斗规则", "新导入"]);
+    await tavern.eventSource.emit("SETTINGS_UPDATED");
+    ok(rec(YUAN) === '{"日常设定":1,"手机":0,"古风礼仪":1,"战斗规则":0,"新导入":0}' && fw.on("新导入") === false, "酒馆里新导入一本：这张卡按它眼前的样子补记进单子", rec(YUAN));
+    await fw.user("新导入", true);
+    await enter(2);
+    ok(fw.all() === "01011" && rec(SHEN) === '{"日常设定":0,"手机":1,"古风礼仪":0,"战斗规则":1,"新导入":1}', "另一张锁着的卡的单子里没有这本新书：进卡时不去动它，照眼前的样子补记", fw.all() + " / " + rec(SHEN));
+    fw.relist(["日常设定", "手机", "古风礼仪", "新导入"]);
+    await tavern.eventSource.emit("SETTINGS_UPDATED");
+    ok(rec(SHEN) === '{"日常设定":0,"手机":1,"古风礼仪":0,"新导入":1}', "酒馆里删掉一本：从这张卡的单子里清掉", rec(SHEN));
+
+    // 世界书改名：酒馆不发改名通知。少一本、多一本、开没开一样 = 改名，所有卡记的名字（连同「平时的样子」）跟着改
+    await fw.rename("手机", "手机·现代");
+    ok(rec(SHEN) === '{"日常设定":0,"古风礼仪":0,"新导入":1,"手机·现代":1}' && JSON.parse(rec(YUAN))["手机·现代"] === 0 && !("手机" in JSON.parse(rec(YUAN))) && data().base["手机·现代"] === 1 && !("手机" in data().base) && /改名成「手机·现代」/.test(note()),
+        "世界书改名：这张卡、别的锁着的卡、「平时的样子」里记的名字都跟着改（不然古代卡锁着的「手机关」就失效了）", rec(SHEN) + " / " + rec(YUAN) + " / " + JSON.stringify(data().base) + " / " + note());
+    await enter(0);
+    ok(fw.on("手机·现代") === false, "改名以后回到古代卡：改了名的那本照样关着");
+
+    // 「这张卡」总览里的那行「世界书」
+    E("ipeSetActiveTab")("image"); E("ipeCardOverviewRefresh")();
+    const row = () => d.querySelector('#ipe-card-ov [data-ov="wb"]');
+    const cell = c => row().querySelector(c).textContent;
+    const kinds = Array.from(d.querySelectorAll("#ipe-card-ov .ipe-card-row")).map(r => r.getAttribute("data-ov")).join();
+    ok(kinds === "anchor,tpl,common,rule,lrule,preset,wb,note,order" && cell(".ipe-card-k") === "世界书" && cell(".ipe-card-v") === "开着 3 / 共 4 本" && cell(".ipe-card-lock") === "🔒 已锁" && /自动换回平时的样子/.test(cell(".ipe-card-tip")) && !row().querySelector("select"),
+        "总览里「预设」下面多一行「世界书」：写着开着几本，右边一把小锁（已锁），下面一行小字", kinds + " / " + cell(".ipe-card-v") + " / " + cell(".ipe-card-lock"));
+    const title0 = d.querySelector("#ipe-card-ov-title").textContent;
+    row().querySelector(".ipe-card-lock").click();
+    ok(data().cards[YUAN].on === false && cell(".ipe-card-lock") === "🔓 没锁" && cell(".ipe-card-tip") === "" && fw.on("手机·现代") === true && data().held === "" && /全局世界书解锁了/.test(imgStatus(w)),
+        "点那把小锁解锁：这张卡停着，世界书换回平时的样子，眼前这页的状态行说一声", imgStatus(w));
+    ok(d.querySelector("#ipe-wb-on").checked === false, "第三页的开关跟着灭");
+    d.querySelector("#ipe-card-lock-all").click();
+    ok(data().cards[YUAN].on === false && cell(".ipe-card-lock") === "🔓 没锁" && /🔒 5\/5/.test(d.querySelector("#ipe-card-ov-title").textContent) && !/5\/5/.test(title0), "「把现在这五样全锁到这张卡」不碰世界书（跟预设一样单独锁），标题还是数五样");
+    await fw.user("手机·现代", false);
+    row().querySelector(".ipe-card-lock").click();
+    ok(data().cards[YUAN].on === true && JSON.parse(rec(YUAN))["手机·现代"] === 0 && cell(".ipe-card-lock") === "🔒 已锁" && d.querySelector("#ipe-wb-on").checked === true && /全局世界书锁上了/.test(imgStatus(w)), "再点小锁：照现在的样子锁上，第三页的开关跟着亮");
+    row().querySelector(".ipe-card-k").click();
+    ok(st.activeTab === "bind", "点「世界书」两个字：跳到第三页");
+
+    // 「绑过的卡」：预设锁、世界书锁一张卡一行；解绑两样一起删，正摆着它的单子就换回平时的样子
+    const all = () => d.querySelector("#ipe-bind-all").textContent;
+    ok(/▸ 苑无忧 · 世界书 开着 \d \/ 4 本/.test(all()) && /沈砚 · 世界书 开着 \d \/ 4 本/.test(all()) && /三人行 · 世界书 开着 \d \/ \d 本（停着）/.test(all()), "「绑过的卡」里列出锁了世界书的卡，写着各自开着几本，停着的标出来", all());
+    await fw.user("古风礼仪", true);   // 锁着的卡上多开一本（记到这张卡上）：这会儿酒馆里摆的跟「平时的样子」不一样了
+    const fb = Array.from(d.querySelectorAll("#ipe-bind-all .ipe-bind-forget")).find(x => x.getAttribute("data-key") === YUAN);
+    fb.click();
+    ok(!data().cards[YUAN] && data().held === "" && data().base === null && fw.on("古风礼仪") === false && /世界书开关都删了/.test(d.querySelector("#ipe-bind-status").textContent) && !/苑无忧/.test(all()), "点「解绑」：这张卡记的世界书开关删掉，酒馆里换回平时的样子", st.wbLockJson);
+    ok(/世界书锁/.test(E("ipeDiagReport")()) && /锁了 1 张卡（另有 1 张停着）/.test(E("ipeWbDiag")()) && /酒馆现在摆的：平时的样子/.test(E("ipeWbDiag")()), "🩺 体检里有一行「世界书锁」", E("ipeWbDiag")());
+
+    // 酒馆正在重排列表、一本都读不到的那一下：不拿空单子去盖记的东西
+    await enter(2);
+    const keep = rec(SHEN);
+    const saved = Array.from(fw.sel.options).map(o => o.textContent), savedOn = fw.selected.slice();
+    fw.sel.textContent = "";
+    await tavern.eventSource.emit("SETTINGS_UPDATED");
+    ok(rec(SHEN) === keep, "酒馆重排世界书列表、一本都读不到的那一下：这张卡记的单子不被清空");
+    saved.forEach((n, i) => { const o = d.createElement("option"); o.value = String(i); o.textContent = n; fw.sel.appendChild(o); o.selected = savedOn.includes(n); });
+
+    // 页面重载（Safari 切后台）：内存清空，酒馆里留着的还是锁着那张卡的单子。靠存在设置里的 held / base 换得回来
+    {
+        const left = { names: saved, on: savedOn.slice() };
+        const keepSt = JSON.parse(JSON.stringify(st));
+        ok(JSON.parse(keepSt.wbLockJson).held === SHEN, "（重载前：酒馆里摆的是第三张卡的单子）");
+        // 重载后开的是没锁的那张卡
+        const t2 = Object.assign({}, tavern, { characterId: 1, groupId: null, extensionSettings: { [F("EXT_NAME")]: JSON.parse(JSON.stringify(keepSt)) } });
+        const b2 = boot(4, t2);
+        const fw2 = fakeWorld(b2, left.names, left.on);
+        const st2 = b2.tavern.extensionSettings[b2.F("EXT_NAME")];
+        await until(() => !JSON.parse(st2.wbLockJson).held);
+        ok(JSON.parse(st2.wbLockJson).held === "" && fw2.on("日常设定") === true && fw2.changes === 1, "页面重载后进的是没锁的卡：照存着的「平时的样子」换回来（日常设定开回来）", fw2.all() + " / " + st2.wbLockJson);
+        // 重载后没开聊天
+        const t3 = Object.assign({}, tavern, { characterId: undefined, groupId: null, extensionSettings: { [F("EXT_NAME")]: JSON.parse(JSON.stringify(keepSt)) } });
+        const b3 = boot(4, t3);
+        const fw3 = fakeWorld(b3, left.names, left.on);
+        const st3 = b3.tavern.extensionSettings[b3.F("EXT_NAME")];
+        await until(() => !JSON.parse(st3.wbLockJson).held);
+        ok(JSON.parse(st3.wbLockJson).held === "" && fw3.on("日常设定") === true, "页面重载后停在没开聊天的首页：也换回平时的样子");
+        // 重载后还在那张锁着的卡上
+        const t4 = Object.assign({}, tavern, { characterId: 2, groupId: null, extensionSettings: { [F("EXT_NAME")]: JSON.parse(JSON.stringify(keepSt)) } });
+        const b4 = boot(4, t4);
+        const fw4 = fakeWorld(b4, left.names, left.on);
+        await until(() => b4.w.eval("ipeWbSeen") !== null);
+        const st4 = b4.tavern.extensionSettings[b4.F("EXT_NAME")];
+        ok(JSON.parse(st4.wbLockJson).held === SHEN && fw4.changes === 0 && st4.wbLockJson === keepSt.wbLockJson, "页面重载后还在那张锁着的卡上：不拨、不存，「平时的样子」不会被这张卡的样子盖掉");
+    }
+
+    // 酒馆里一本世界书都没有 / 老酒馆没有那个多选
+    {
+        const b = boot(4); const fwE = fakeWorld(b, [], []); const bd = b.w.document;
+        await until(() => b.w.eval("ipeBindEpoch") >= 1);
+        b.w.eval("ipeBindRefreshUI")(); b.w.eval("ipeCardOverviewRefresh")();
+        const r = b.w.eval("ipeWbSetOn")(true);
+        ok(r.ok === false && /还没有世界书/.test(r.why) && bd.querySelector("#ipe-wb-on").disabled === true && bd.querySelector('#ipe-card-ov [data-ov="wb"] .ipe-card-v').textContent === "酒馆里还没有世界书" && bd.querySelector('#ipe-card-ov [data-ov="wb"] .ipe-card-lock').disabled === true,
+            "酒馆里一本世界书都没有：锁不了，页面上写明白，开关和小锁都点不了");
+        fwE.sel.remove();
+        b.w.eval("ipeBindRefreshUI")(); b.w.eval("ipeCardOverviewRefresh")();
+        await b.tavern.eventSource.emit("CHAT_CHANGED"); await b.tavern.eventSource.emit("WORLDINFO_SETTINGS_UPDATED");
+        ok(bd.querySelector('#ipe-card-ov [data-ov="wb"] .ipe-card-v').textContent === "这个酒馆版本用不了" && bd.querySelector('#ipe-card-ov [data-ov="wb"] .ipe-card-lock').disabled === true && /没找到酒馆的「全局世界书」/.test(bd.querySelector("#ipe-wb-sum").textContent),
+            "酒馆没有那个多选（太老 / 界面被改过）：写明用不了，小锁点不了，换聊天不报错");
     }
 })();
 
