@@ -4,7 +4,7 @@
  */
 
 const EXT_NAME = "image-prompt-extractor";
-var IPE_VERSION = "2.56.0";
+var IPE_VERSION = "2.56.1";
 /* 内置生图包裹（2.14.0）：默认模板、新建模板的初值、挂账剥标签的兜底，都认这一个。
    之前是 image###…###；老聊天里已经注入过的 image### 楼仍按 IPE_LEGACY_IMAGE_TEMPLATE 剥，不留脏正文。 */
 var IPE_DEFAULT_IMAGE_TEMPLATE = "<draw>{Description}</draw>";
@@ -9938,7 +9938,7 @@ function ipeScheduleApiRetry(text, supplement, autoInjectNow, targetIdx, retryAt
                 }
                 // 这 10 秒里要是 swipe / 重roll / 手改了这一楼，正文已经不是当初那份——
                 // 再把旧描述注进新 swipe 就是张冠李戴。楼变了就不补注了。
-                if (String(target.mes || "") !== String(text || "")) {
+                if (!ipeImgSameSource(String(text || ""), String(target.mes || ""))) {
                     setStatus("自动重试已取消：这一楼内容已变化（swipe/重roll/编辑）", "#888");
                     return;
                 }
@@ -14253,10 +14253,65 @@ function ipeImgTarget(floor) {
     var m = (ctx().chat || [])[floor - 1];
     return m ? {chat:ipeChatKey(), epoch:ipeImgEpoch, floor:floor, msg:m, swipe:m.swipe_id, text:String(m.mes || "")} : null;
 }
+/* 小手机会在原图标记后回填本地地址。只接受从无到有的变化，已有链接、文字和顺序都要保留。
+   聊天行回填时还会把半角冒号、时间和图片标签统一成标准写法。 */
+function ipeImgPhoneLine(before, after, phone) {
+    var token = /[[【][ \t]*(?:(图片|照片|image|表情包|表情|sticker)[ \t]*[:：]|(Pic)[ \t]*[|｜])[ \t]*([^\]】\r\n]+?)[ \t]*[\]】](?:\(([^()\r\n]*)\))?/gi;
+    var link = /^\(\/?[^/\\:?#()\s][^\\:?#()\s]*\.(?:png|jpe?g|webp|gif)\)/i;
+    var pos = 0, out = 0, added = false;
+    for (var hit of before.matchAll(token)) {
+        var prefix = before.slice(pos, hit.index);
+        pos = hit.index + hit[0].length;
+        if (after.startsWith(prefix + hit[0], out) && (hit[4] != null || after[out + prefix.length + hit[0].length] !== "(")) {
+            out += prefix.length + hit[0].length;
+            continue;
+        }
+        if (hit[4] != null || (!phone && !hit[2]) || !hit[3].trim()) return false;
+        var marker = hit[2] ? "[Pic|" : /^(表情包|表情|sticker)$/i.test(hit[1]) ? "[表情包：" : "[图片：";
+        marker += hit[3].trim() + "]";
+        if (!after.startsWith(prefix + marker, out) && phone && !hit[2] && !out && !before.slice(pos).trim()) {
+            var msg = prefix.match(/^\s*(?:[[【]\s*(\d{1,2})\s*[:：]\s*(\d{2})\s*[\]】]\s*)?([^:：]{1,24}?)\s*[:：]\s*$/);
+            if (!msg) return false;
+            prefix = (msg[1] ? "[" + msg[1].padStart(2,"0") + ":" + msg[2] + "] " : "") + msg[3].trim() + "：";
+            pos = before.length;
+        }
+        if (!after.startsWith(prefix + marker, out)) return false;
+        out += prefix.length + marker.length;
+        var url = after.slice(out).match(link);
+        if (!url || url[0].includes("..")) return false;
+        out += url[0].length;
+        added = true;
+    }
+    return added && before.slice(pos) === after.slice(out);
+}
+
+function ipeImgSameSource(before, after) {
+    if (before === after) return true;
+    if (!after.includes("](")) return false;
+    var blocks = /<(phone|weibo|hot|moments|sms|xhs|forum|lock|douyin|mail|takeout|douban|alipay)\b[^>]*>([\s\S]*?)(<\/\1\s*>)/gi;
+    var pos = 0, out = 0;
+    for (var block of before.matchAll(blocks)) {
+        var end = block.index + block[0].length;
+        var prefix = before.slice(pos, end - block[3].length - block[2].length);
+        if (!after.startsWith(prefix, out)) return false;
+        out += prefix.length;
+        var close = after.indexOf(block[3], out);
+        if (close < 0) return false;
+        var oldLines = block[2].split("\n"), lines = after.slice(out, close).split("\n");
+        if (oldLines.length !== lines.length) return false;
+        for (var i = 0; i < lines.length; i++) {
+            if (oldLines[i] !== lines[i] && !ipeImgPhoneLine(oldLines[i], lines[i], block[1].toLowerCase() === "phone")) return false;
+        }
+        pos = end;
+        out = close + block[3].length;
+    }
+    return before.slice(pos) === after.slice(out);
+}
+
 function ipeImgCurrent(input) {
     if (!input || input.epoch !== ipeImgEpoch || input.chat !== ipeChatKey()) return false;
     var m = (ctx().chat || [])[input.floor - 1];
-    return m === input.msg && !m.is_user && m.is_system !== true && m.swipe_id === input.swipe && String(m.mes || "") === input.text;
+    return m === input.msg && !m.is_user && m.is_system !== true && m.swipe_id === input.swipe && ipeImgSameSource(input.text, String(m.mes || ""));
 }
 function ipeImgCheckPreview(idx) {
     if (!ipeImgPreviewInput) return true;

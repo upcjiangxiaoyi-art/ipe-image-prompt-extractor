@@ -59,6 +59,66 @@ test("名单优先，手机里提到的名字与空镜里的苏打都不增加�
     assert.deepEqual(names(null,"钟由时 reading a message from 苑无忧."),["钟由时"]);
     assert.deepEqual(names("SODA,苑无忧","two people"),["钟由时","苑无忧"]);
 });
+const phoneText = source + '\n<phone app="微信" contact="斯长留">\n[9:03] 斯长留: [照片:小猫]\n斯长留：[表情包：眨眼]\n</phone>';
+const phoneFilled = phoneText.replace("[9:03] 斯长留: [照片:小猫]", "[09:03] 斯长留：[图片：小猫](/user/images/猫/phone_1.png)")
+    .replace("[表情包：眨眼]", "[表情包：眨眼](/user/images/猫/phone_2.webp)");
+
+test("提取中手机先写回图片和缓存表情包，保留两张图并仅注入一次", async t=>{
+    const {m,run,calls}=setup(t);
+    m.mes=m.swipes[0]=phoneText;
+    let release;
+    const pending=run(new Promise(resolve=>{release=resolve;}),true);
+    assert.equal(calls.length,1);
+    m.mes=m.swipes[0]=phoneFilled;
+    release(layers);await pending;
+    assert.ok(m.mes.startsWith(phoneFilled));
+    assert.equal(m.mes.match(/<draw>/g)?.length,1);
+    assert.equal(m.swipes[0],m.mes);
+    assert.equal(m.swipes[1],other);
+    assert.equal(calls.length,1);
+});
+
+test("自动重试等待期间只补图址可以继续，但改动正文不能重试", t=>{
+    const {w,m,fn}=setup(t);
+    let retry, count=0;
+    w.setTimeout=(cb,ms)=>{if(ms===10000) retry=cb;return 1;};
+    w.eval("runExtract = function(){ window.onRetry(); }");
+    w.onRetry=()=>count++;
+    for (const next of [phoneFilled,phoneFilled+"改字"]) {
+        m.mes=phoneText;
+        fn("ipeScheduleApiRetry")(phoneText,"",true,9,0,"timeout",null,{ipeNoOpen:true});
+        m.mes=next;
+        retry();
+        assert.equal(count,1);
+    }
+});
+
+test("仅允许已有手机标记补本地图片，其他改动仍使预览失效",t=>{
+    const {fn,m}=setup(t);
+    const same=fn("ipeImgSameSource");
+    const link="(/user/images/猫/phone_3.jpg)";
+    const feed="<phone app=\"朋友圈\">今天[图片：云]还有[图片：月亮]</phone>\n<xhs>[Pic|星星]</xhs>";
+    const filled=feed.replaceAll("]","]"+link);
+    assert.ok(same(feed,filled));
+    assert.ok(same(feed.replace("]","]"+link),filled));
+    assert.ok(!same(filled,feed));
+    assert.ok(!same(filled,filled.replace("3.jpg","4.jpg")));
+    assert.ok(!same("正文[图片：云]","正文[图片：云]"+link));
+    m.mes=phoneText;
+    const input=fn("ipeImgTarget")(10);
+    for(const next of [phoneFilled.replace("练习室","家"),phoneFilled.replace("眨眼","闭眼"),
+        phoneFilled.replace("斯长留：","别人："),phoneFilled.replace("09:03","09:05"),
+        phoneFilled.replace("表情包","图片"),phoneFilled.replace("/user/","https://example.org/"),
+        phoneFilled.replace("</phone>","新增消息\n</phone>")]){
+        m.mes=next;
+        assert.equal(fn("ipeImgCurrent")(input),false,next);
+    }
+    m.mes=phoneFilled;
+    assert.ok(fn("ipeImgCurrent")(input));
+    m.swipe_id=1;
+    assert.ok(!fn("ipeImgCurrent")(input));
+});
+
 for(const change of ["左右滑","改正文","删楼又发","同文换回复"]) test(change+"时不让旧结果写进预览、历史、五层和新正文",async t=>{
     const {tavern,run,m,el,swipe,fn,calls}=setup(t);
     let release;
