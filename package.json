@@ -1,6 +1,6 @@
 {
   "name": "ipe-image-prompt-extractor",
-  "version": "2.56.1",
+  "version": "2.57.0",
   "private": true,
   "scripts": {
     "test": "node ledger.test.js && node studio.test.js",

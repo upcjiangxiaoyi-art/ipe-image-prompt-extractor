@@ -3002,6 +3002,74 @@ html body.ipe-skin-taro:not(#_) #ipe-chat-quick-entry.ipe-ledger-busy::before { 
 html body.ipe-skin-taro:not(#_) #ipe-chat-quick-entry.processing::after { background: #A78BD9; box-shadow: 0 0 2.5px rgba(167,139,217,.95); }
 
 /* ============================================================
+   海玻璃 🫧（2.57.0）：透明 / 一层雾，跟着酒馆走
+   颜色一个不写死：--ipe-g-*（字 ink、雾 fog、强调 acc、强调底上的字 on、各处的浓淡 a / solo / cap）
+   由 index.js 的 ipeGlassApply 从酒馆主题和背景图里算出来，写在 html 上。
+   字深的主题是浅雾（带 ipe-mist），字浅的主题是深雾。
+   ============================================================ */
+html #ipe-panel.ipe-glass, html body.ipe-skin-glass #ipe-drawer { --ipe-sw-off: rgba(var(--ipe-g-ink), .20); --ipe-sw-knob: #ffffff; --ipe-sw-on: rgb(var(--ipe-g-acc)); --ipe-sw-knob-on: #ffffff; --ipe-sw-edge-on: rgba(var(--ipe-g-acc), .9); }
+html #ipe-panel.ipe-glass, html body.ipe-skin-glass #ipe-drawer {
+    --dg-a: rgb(var(--ipe-g-acc)); --dg-a-line: rgba(var(--ipe-g-ink), .22); --dg-a-soft: rgba(var(--ipe-g-ink), .12);
+    --dg-b: rgb(var(--ipe-g-acc)); --dg-b-line: rgba(var(--ipe-g-ink), .22); --dg-b-soft: rgba(var(--ipe-g-ink), .08);
+    --dg-c: rgba(var(--ipe-g-ink), .26); --dg-c-soft: rgba(var(--ipe-g-ink), .12);
+    --dg-ink: rgb(var(--ipe-g-ink)); --dg-muted: rgba(var(--ipe-g-ink), .86); --dg-faint: rgba(var(--ipe-g-ink), .70);
+    --dg-card: rgba(var(--ipe-g-fog), .30); --dg-field: rgba(var(--ipe-g-fog), .42); --dg-fold: rgba(var(--ipe-g-fog), .20);
+    --dg-rim: rgba(255,255,255,.30); --dg-ring: rgba(0,0,0,.10); --dg-glow: rgba(0,0,0,.26);
+    --dg-head: linear-gradient(180deg, rgba(var(--ipe-g-fog), .46), rgba(var(--ipe-g-fog), .16));
+    --dg-title-shadow: none; --dg-sub: rgba(var(--ipe-g-ink), .70);
+    --dg-hbtn: rgba(var(--ipe-g-fog), .34); --dg-hbtn-edge: rgba(var(--ipe-g-ink), .26); --dg-hbtn-thick: transparent;
+    --dg-tabs: rgba(var(--ipe-g-fog), .30); --dg-tab-on: rgba(var(--ipe-g-ink), .16); --dg-tab-ink: rgb(var(--ipe-g-ink));
+    --dg-p: linear-gradient(rgba(var(--ipe-g-acc), .92), rgba(var(--ipe-g-acc), .92)); --dg-p-edge: rgba(var(--ipe-g-acc), .9); --dg-p-thick: rgba(var(--ipe-g-acc), .9); --dg-p-ink: rgb(var(--ipe-g-on)); --dg-p-shine: transparent;
+    --dg-sw-main: var(--ipe-sw-on); --dg-sw-main-edge: var(--ipe-sw-edge-on);
+    --dg-foot: rgba(var(--ipe-g-fog), .30);
+    --dg-bullet: "○";
+}
+
+html #ipe-panel.ipe-glass {
+    --ipe-ui-ink: rgb(var(--ipe-g-ink)); --ipe-ui-muted: var(--dg-muted); --ipe-ui-faint: var(--dg-faint);
+    --ipe-ui-line: var(--dg-a-soft); --ipe-ui-line-strong: var(--dg-a-line);
+    --ipe-ui-card: var(--dg-card); --ipe-ui-card-strong: var(--dg-card); --ipe-ui-field: var(--dg-field);
+    --ipe-ui-blue: var(--dg-a); --ipe-ui-purple: var(--dg-a); --ipe-ui-sand: var(--dg-a); --ipe-ui-shadow: transparent;
+    background: rgba(var(--ipe-g-fog), var(--ipe-g-solo)) !important;   /* 没有背景图可对时就靠这一层：真的半透明 */
+}
+/* 窗户：<i> 跟酒馆的背景图对齐（index.js 的 ipeGlassPlace），::after 是雾，左上角一点玻璃的反光 */
+.ipe-glass-bg { position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: 25px; pointer-events: none; }
+.ipe-glass-bg > i { position: absolute; display: block; }
+.ipe-glass-live > i { filter: blur(18px); }   /* 跨站的图没法先抹好，由浏览器模糊；静止的一层，不跟着聊天重算 */
+.ipe-glass-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(150deg, rgba(255,255,255,.14), transparent 38%), rgba(var(--ipe-g-fog), var(--ipe-g-a)); }
+html #ipe-panel#ipe-panel.ipe-glass *, html body.ipe-skin-glass:not(#_) :is(#ipe-drawer, #ipe-chat-quick-entry) *, html :is(.ipe-zoom-overlay, .ipe-notice).ipe-skin-glass * { text-shadow: none !important; }   /* 酒馆给全页每个字加了影子，浅雾上会糊 */
+/* 玻璃的边：细线，不要贴纸那道厚度，也不要花边 */
+html #ipe-panel#ipe-panel.ipe-glass { border-width: 1px !important; }
+html #ipe-panel#ipe-panel.ipe-glass .ipe-panel-header { border-bottom: 1px solid var(--dg-a-soft) !important; }
+:is(html #ipe-panel#ipe-panel.ipe-glass .ipe-panel-header, html body.ipe-skin-glass:not(#_) #ipe-drawer#ipe-drawer .inline-drawer-toggle)::after { content: none; }
+html #ipe-panel#ipe-panel.ipe-glass :is(.ipe-tabs, .ipe-section:not(#ipe-section-ledger):not(#ipe-section-bind), .ipe-desk-card, .ipe-fold, .ipe-btn, .ipe-card-lock, .ipe-guide),
+html body.ipe-skin-glass:not(#_) #ipe-drawer#ipe-drawer :is(.ipe-tabs, .ipe-organized-card, .ipe-desk-card, .ipe-fold, .menu_button, input[type="button"], .ipe-guide) { border-width: 1px !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.12) !important; }
+html #ipe-panel#ipe-panel.ipe-glass .ipe-tab.ipe-tab-on,
+html body.ipe-skin-glass:not(#_) #ipe-drawer#ipe-drawer .ipe-tab.ipe-tab-on { box-shadow: inset 0 -2px 0 var(--dg-a) !important; }
+html #ipe-panel#ipe-panel.ipe-glass .ipe-section-body .ipe-switch-row,
+html body.ipe-skin-glass:not(#_) #ipe-drawer#ipe-drawer .ipe-switch-row { background: var(--dg-fold) !important; }
+html #ipe-panel.ipe-glass.ipe-glass, html body.ipe-skin-glass.ipe-skin-glass #ipe-drawer { --dg-ok-soft: rgba(90,190,120,.18); --dg-err-soft: rgba(225,85,95,.18); --dg-warn-soft: rgba(230,180,70,.20); }
+html #ipe-panel#ipe-panel.ipe-glass .ipe-section-body select option { background: rgb(var(--ipe-g-fog)) !important; color: rgb(var(--ipe-g-ink)) !important; }
+html body.ipe-skin-glass:not(#_) #ipe-drawer {
+    --iped-ink: rgb(var(--ipe-g-ink)); --iped-muted: var(--dg-muted); --iped-faint: var(--dg-faint);
+    --iped-line: var(--dg-a-soft); --iped-line-strong: var(--dg-a-line); --iped-card: var(--dg-card); --iped-field: var(--dg-field);
+    --iped-blue: var(--dg-a); --iped-purple: var(--dg-a); --iped-sand: var(--dg-a);
+    --ipe-desk-card: var(--dg-card); --ipe-desk-glow: transparent;
+}
+/* 抽屉住在酒馆自己的「扩展」面板里，那面板本来就是酒馆主题的底：铺一层薄雾就够 */
+html body.ipe-skin-glass:not(#_) #ipe-drawer > .inline-drawer { background: rgba(var(--ipe-g-fog), .34) !important; }
+html body.ipe-skin-glass:not(#_) #ipe-drawer#ipe-drawer > .inline-drawer { border-width: 1px !important; box-shadow: none !important; }
+/* 放大编辑框、通知卡：要读字、要一眼看见，雾厚一些 */
+:is(.ipe-zoom-overlay, .ipe-notice).ipe-skin-glass { --o-rim: rgba(255,255,255,.30); --o-ring: rgba(0,0,0,.10); --o-bg: rgba(var(--ipe-g-fog), .97); --o-field: rgba(var(--ipe-g-ink), .06); --o-ink: rgb(var(--ipe-g-ink)); --o-sub: rgba(var(--ipe-g-ink), .82); --o-line: rgba(var(--ipe-g-ink), .24); --o-soft: rgba(var(--ipe-g-ink), .14); --o-ok: rgba(var(--ipe-g-ink), .28); --o-head: rgba(var(--ipe-g-ink), .06); --o-p: rgb(var(--ipe-g-acc)); --o-p-edge: rgb(var(--ipe-g-acc)); --o-p-thick: rgba(var(--ipe-g-acc), .5); --o-p-ink: rgb(var(--ipe-g-on)); --o-veil: rgba(0,0,0,.34); --o-err: #d0727c; --o-accent: rgb(var(--ipe-g-acc)); }
+/* 浮标：一颗透明的胶囊，底下的聊天看得见；海螺、涟漪、IPE 三个字都用酒馆的字色 */
+html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry svg stop:first-child,
+html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry svg stop:last-child { stop-color: rgb(var(--ipe-g-fog)) !important; stop-opacity: var(--ipe-g-cap); }
+html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry svg > rect { stroke: rgba(var(--ipe-g-ink), .55) !important; stroke-width: 2px !important; }
+html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry svg text { fill: rgb(var(--ipe-g-ink)) !important; }
+html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry svg > circle,
+html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry svg > g path { stroke: rgb(var(--ipe-g-ink)) !important; }
+
+/* ============================================================
    2.38.1 抽屉按钮不吃酒馆主题的特效
    ripple（iPhone Safari）：酒馆「扩展」页里小海螺那个抽屉，每次点开，几颗按钮就不显示，位置空着，
    碰一下屏幕才出来；功能没影响，点浮标出来的小面板也没事。

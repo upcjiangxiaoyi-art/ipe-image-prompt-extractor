@@ -4,7 +4,7 @@
  */
 
 const EXT_NAME = "image-prompt-extractor";
-var IPE_VERSION = "2.56.1";
+var IPE_VERSION = "2.57.0";
 /* 内置生图包裹（2.14.0）：默认模板、新建模板的初值、挂账剥标签的兜底，都认这一个。
    之前是 image###…###；老聊天里已经注入过的 image### 楼仍按 IPE_LEGACY_IMAGE_TEMPLATE 剥，不留脏正文。 */
 var IPE_DEFAULT_IMAGE_TEMPLATE = "<draw>{Description}</draw>";
@@ -61,6 +61,8 @@ function ipeImgTplLineRest(line) {
 }
 const DEFAULTS = {
     enabled: true,
+    glassTheme: false, // 2.57.0 海玻璃：透明 / 一层雾，颜色跟着酒馆主题走，底下透出酒馆的背景图；浮标也是透的
+    glassFog: "mist",  // 海玻璃的雾：clear 透明 / mist 一层雾 / thick 浓雾
     taroTheme: false,  // 2.49.0 香芋波波：香芋紫配奶茶色，底上沉着一颗颗珍珠；浮标是一小杯插着吸管的奶茶
     oreoTheme: false,  // 2.38.0 奥利奥：黑白两色的极简皮，白底黑字、黑勾线，漫画感；浮标是一块奥利奥
     dangoTheme: false, // 2.35.0 草莓团子：草莓奶粉、薄荷绿、奶油白；不只换色，按钮、卡片、标题栏的形状也换成圆滚滚的贴纸感，叠在浅色皮上
@@ -263,14 +265,15 @@ function ipeRootDocument() {
 
 // v1.8.7 开灯：莫兰迪雾蓝浅色皮。仅在 .ipe-panel 上挂/摘 ipe-mist 类，
 // 全部配色交给 style.css 级联；不动任何功能逻辑。
-/* 2.49.0 现在是十档：后面又加了草莓团子 🍡、奥利奥 🍪、香芋波波 🧋（新加的排在最后）。下面是当初七档时写的说明：
+/* 2.57.0 现在是十一档：后面又加了草莓团子 🍡、奥利奥 🍪、香芋波波 🧋、海玻璃 🫧（新加的排在最后）。下面是当初七档时写的说明：
    配色七档（2.19.14 加柠檬海滩）：月潮 🌙 → 海雾 ☀️ → 杏岸 🌅 → 碧岸 🌊 → 粉蓝海滩 🏝️ → 珠光海螺 🐚 → 柠檬海滩 🍋 → 月潮。
    除月潮外都是浅色皮 .ipe-mist 再叠一层自己的类只换颜色；设置里各存一个布尔，老设置照常。 */
-var IPE_THEME_ORDER = ["night", "mist", "apricot", "jade", "beach", "pearl", "lemon", "dango", "oreo", "taro"];
-var IPE_THEME_ICON = { night: "🌙", mist: "☀️", apricot: "🌅", jade: "🌊", beach: "🏝️", pearl: "🐚", lemon: "🍋", dango: "🍡", oreo: "🍪", taro: "🧋" };
-var IPE_THEME_NAME = { night: "月潮", mist: "海雾", apricot: "杏岸", jade: "碧岸", beach: "粉蓝海滩", pearl: "珠光海螺", lemon: "柠檬海滩", dango: "草莓团子", oreo: "奥利奥", taro: "香芋波波" };
+var IPE_THEME_ORDER = ["night", "mist", "apricot", "jade", "beach", "pearl", "lemon", "dango", "oreo", "taro", "glass"];
+var IPE_THEME_ICON = { night: "🌙", mist: "☀️", apricot: "🌅", jade: "🌊", beach: "🏝️", pearl: "🐚", lemon: "🍋", dango: "🍡", oreo: "🍪", taro: "🧋", glass: "🫧" };
+var IPE_THEME_NAME = { night: "月潮", mist: "海雾", apricot: "杏岸", jade: "碧岸", beach: "粉蓝海滩", pearl: "珠光海螺", lemon: "柠檬海滩", dango: "草莓团子", oreo: "奥利奥", taro: "香芋波波", glass: "海玻璃" };
 function ipeThemeCurrent() {
     var c = cfg();
+    if (c.glassTheme === true) return "glass";
     if (c.taroTheme === true) return "taro";
     if (c.oreoTheme === true) return "oreo";
     if (c.dangoTheme === true) return "dango";
@@ -283,7 +286,7 @@ function ipeThemeCurrent() {
     return "night";
 }
 function ipeThemeSet(name) {
-    save("mistTheme", name !== "night");
+    save("mistTheme", name !== "night" && name !== "glass");   // 海玻璃的深浅跟酒馆主题走（ipeThemeLight），不记在这儿
     save("apricotTheme", name === "apricot");
     save("jadeTheme", name === "jade");
     save("beachTheme", name === "beach");
@@ -292,7 +295,10 @@ function ipeThemeSet(name) {
     save("dangoTheme", name === "dango");
     save("oreoTheme", name === "oreo");
     save("taroTheme", name === "taro");
+    save("glassTheme", name === "glass");
 }
+/* 现在这套是浅底深字吗。海玻璃看酒馆主题的字色，别的皮肤看设置 */
+function ipeThemeLight() { return ipeThemeCurrent() === "glass" ? ipeGlass.light : cfg().mistTheme === true; }
 function ipeThemeCycle() {
     var i = IPE_THEME_ORDER.indexOf(ipeThemeCurrent());
     ipeThemeSet(IPE_THEME_ORDER[(i + 1) % IPE_THEME_ORDER.length]);
@@ -302,6 +308,7 @@ function ipeCapsuleShadow() {
     var t = ipeThemeCurrent();
     if (t === "oreo") return "drop-shadow(1.5px 1.5px 0 rgba(17,17,17,.90))";   // 漫画里那种偏右下的实心黑影
     if (t === "taro") return "drop-shadow(0 2px 5px rgba(140,110,200,.42))";     // 香芋波波：淡紫的
+    if (t === "glass") return "drop-shadow(0 1px 2px rgba(0,0,0,.18))";          // 海玻璃：很淡的一点，重了会从透明的胶囊里透出来
     return t === "dango" ? "drop-shadow(0 2px 5px rgba(240,120,155,.40))" : "drop-shadow(0 3px 7px rgba(0,0,0,.30))";
 }
 function ipeApplyTheme() {
@@ -312,8 +319,11 @@ function ipeApplyTheme() {
         } catch(eC) {}
         var p = ipeRootDocument().getElementById("ipe-panel");
         if (!p) return;
-        var mist = cfg().mistTheme === true;
+        var glass = ipeThemeCurrent() === "glass";
+        ipeGlassApply(p, glass);   // 先算好深浅，下面才知道挂不挂 ipe-mist
+        var mist = ipeThemeLight();
         p.classList.toggle("ipe-mist", mist);
+        p.classList.toggle("ipe-glass", glass);
         p.classList.toggle("ipe-apricot", cfg().apricotTheme === true);
         p.classList.toggle("ipe-jade", cfg().jadeTheme === true);
         p.classList.toggle("ipe-beach", cfg().beachTheme === true);
@@ -340,10 +350,234 @@ function ipeApplyTheme() {
         if (tg) {
             var cur = ipeThemeCurrent();
             tg.textContent = IPE_THEME_ICON[cur];
-            tg.title = "配色：" + IPE_THEME_NAME[cur] + " · 点击切换（🌙 → ☀️ → 🌅 → 🌊 → 🏝️ → 🐚 → 🍋 → 🍡 → 🍪 → 🧋）";
+            tg.title = "配色：" + IPE_THEME_NAME[cur] + " · 点击切换（🌙 → ☀️ → 🌅 → 🌊 → 🏝️ → 🐚 → 🍋 → 🍡 → 🍪 → 🧋 → 🫧）";
             tg.setAttribute("aria-label", tg.title);
         }
     } catch(e) {}
+}
+
+/* ============================================================
+   2.57.0 海玻璃 🫧：透明 / 一层雾，跟着酒馆走
+   颜色：读酒馆主题的字色、模糊底色、引号色（--SmartTheme*）。字浅 = 深色的雾，字深 = 浅色的雾。
+   透明：不用 backdrop-filter——那要 iPhone 把面板底下整片聊天每一帧重新模糊一遍（2.19.5 拿掉的就是它），
+         而且聊天的字会从面板底下透上来，跟面板的字叠在一起。
+         面板里垫一块跟酒馆背景图对齐的「窗户」，看过去就是酒馆的背景。
+         「一层雾」的模糊是把背景图缩成一小张、抹匀、再放大铺回去：只算一次，之后就是一张静止的小图。
+   看得清：背景越亮（浅字）或越暗（深字），雾自动加厚，加到字读得清为止。
+   酒馆换主题、换背景图，这边跟着换。
+   ============================================================ */
+var IPE_GLASS_FOG = { clear: { a: .14, read: 4.5, solo: .82, cap: .42 }, mist: { a: .36, read: 5.5, solo: .90, cap: .66 }, thick: { a: .64, read: 6, solo: .95, cap: .84 } };   // a 铺在背景图上的雾；read 字和底至少差多少（对比度）；solo 没有背景图时的雾；cap 浮标的雾
+var ipeGlass = { light: false, vars: "", src: "", mark: "", bake: {}, mo: null, ro: null, onResize: null, timer: 0 };
+
+function ipeGlassLevel() { var f = cfg().glassFog; return IPE_GLASS_FOG[f] ? f : "mist"; }
+function ipeGlassParse(str) {   // "rgb(…)" / "rgba(…)" / "#…" / "color(srgb …)" → [r, g, b, a]；别的写法回 null
+    str = String(str || "").trim();
+    var h = /^#([0-9a-f]{3,8})$/i.exec(str);
+    if (h) {
+        var x = h[1]; if (x.length < 6) x = x.replace(/./g, "$&$&");
+        return [0, 2, 4].map(function(i){ return parseInt(x.substr(i, 2), 16); }).concat(x.length === 8 ? parseInt(x.substr(6, 2), 16) / 255 : 1);
+    }
+    var m = /^(rgba?|color)\(\s*(srgb\s+)?([^()]+)\)$/i.exec(str);
+    if (!m || (/^color$/i.test(m[1]) && !m[2])) return null;
+    var n = m[3].split(/[\s,\/]+/).filter(Boolean).map(function(v, i){
+        var f = parseFloat(v), pct = /%$/.test(v);
+        return i === 3 ? (pct ? f / 100 : f) : pct ? f * 2.55 : m[2] ? f * 255 : f;
+    });
+    if (n.length < 3 || n.some(function(v){ return !isFinite(v); })) return null;
+    return [n[0], n[1], n[2], n.length > 3 ? n[3] : 1];
+}
+function ipeGlassThemeColor(name, dflt) {
+    try {
+        var d = ipeRootDocument(), w = ipeRootWindow();
+        var raw = (w.getComputedStyle(d.body).getPropertyValue(name) || w.getComputedStyle(d.documentElement).getPropertyValue(name)).trim();
+        if (!raw) return dflt;
+        var c = ipeGlassParse(raw);
+        if (!c) {   // 颜色名、hsl、color-mix：让浏览器翻成 rgb
+            var s = d.createElement("span"); s.style.color = raw;
+            if (s.style.color) { d.body.appendChild(s); c = ipeGlassParse(w.getComputedStyle(s).color); s.remove(); }
+        }
+        return c ? c.slice(0, 3) : dflt;
+    } catch(e) { return dflt; }
+}
+function ipeGlassLum(c) {
+    var l = c.slice(0, 3).map(function(v){ v = Math.max(0, Math.min(255, v)) / 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); });
+    return l[0] * .2126 + l[1] * .7152 + l[2] * .0722;
+}
+function ipeGlassContrast(a, b) { var x = ipeGlassLum(a), y = ipeGlassLum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); }
+function ipeGlassMix(a, b, t) { return [0, 1, 2].map(function(i){ return a[i] + (b[i] - a[i]) * t; }); }
+/* 把 c 往 to 那头推，推到跟 against 分得开为止 */
+function ipeGlassPush(c, to, against, want) {
+    for (var t = 0; t < 1; t += .1) { var m = ipeGlassMix(c, to, t); if (ipeGlassContrast(m, against) >= want) return m; }
+    return to;
+}
+/* 一套颜色。back = 背景图里最难读的那一块的颜色（没量到就按最坏的算） */
+function ipeGlassPalette(back) {
+    var W = [255, 255, 255], K = [0, 0, 0];
+    var ink = ipeGlassThemeColor("--SmartThemeBodyColor", [220, 220, 210]);
+    var light = ipeGlassLum(ink) < .18, near = light ? W : K, far = light ? K : W;
+    var fog = ipeGlassPush(ipeGlassThemeColor("--SmartThemeBlurTintColor", light ? W : [23, 23, 23]), near, ink, 5);   // 只在分不开时才动主题的颜色：先挪雾，再挪字
+    ink = ipeGlassPush(ink, far, fog, 6.5);
+    var acc = ipeGlassPush(ipeGlassThemeColor("--SmartThemeQuoteColor", ink), far, fog, 3.6);
+    var lv = IPE_GLASS_FOG[ipeGlassLevel()], a = lv.a;
+    back = back || far;
+    /* 字都在卡片上，卡片自己还有一层三成的雾。主题的字本来就淡（粉紫字配奶白底那种）就按它自己的七成算，别把雾加成一堵墙 */
+    var want = Math.min(lv.read, ipeGlassContrast(ink, fog) * .7);
+    while (a < .94 && ipeGlassContrast(ink, ipeGlassMix(ipeGlassMix(back, fog, a), fog, .3)) < want) a += .02;
+    return { light: light, ink: ink, fog: fog, acc: acc, on: ipeGlassContrast(acc, W) >= 3.2 ? W : K, a: a, solo: lv.solo, cap: lv.cap };
+}
+/* 酒馆现在的背景图铺在哪个元素上。聊天区自己铺满一张的主题也认；角落里的小装饰不算 */
+function ipeGlassFindBg() {
+    var d = ipeRootDocument(), w = ipeRootWindow(), ids = ["#chat", "#sheld", "#bg_custom", "#bg1", "body", "html"];
+    for (var i = 0; i < ids.length; i++) {
+        var el = d.querySelector(ids[i]); if (!el) continue;
+        var cs = w.getComputedStyle(el), img = String(cs.backgroundImage || "");
+        if (/cross-fade/.test(img)) return { wait: true };   // 酒馆换背景有一段渐变，等它换完
+        var all = img.match(/url\((?:"(?:[^"\\]|\\.)*"|[^"')]+)\)/g);
+        if (!all || cs.display === "none" || cs.visibility === "hidden" || cs.opacity === "0") continue;
+        var last = function(v){ return String(v || "").split(",").pop().trim(); };   // 图上叠了渐变的主题：照片是最后一层
+        var size = last(cs.backgroundSize) || "auto";
+        if (i < 2 && !/cover|100%/.test(size)) continue;
+        return { el: el, url: all.pop().slice(4, -1).replace(/^"|"$/g, "").replace(/\\(.)/g, "$1"), size: size, pos: last(cs.backgroundPosition), rep: last(cs.backgroundRepeat) };
+    }
+    return null;
+}
+/* 把背景图缩成一小张：量明暗，顺便抹成雾。跨站的图浏览器不让读（ok:false），那就按最坏的明暗算，模糊改由样式表做 */
+function ipeGlassBake(url, done) {
+    var hit = ipeGlass.bake[url];
+    if (hit) return hit.ready ? hit : null;
+    hit = ipeGlass.bake[url] = { ready: false };
+    var w = ipeRootWindow(), d = ipeRootDocument(), img = new w.Image(), cors = false;
+    function end(r) { r.ready = true; r.w = img.naturalWidth; r.h = img.naturalHeight; ipeGlass.bake[url] = r; done(); }
+    try { cors = new URL(url, w.location.href).origin !== w.location.origin && !/^(data|blob):/i.test(url); } catch(e) {}
+    if (cors) img.crossOrigin = "anonymous";
+    img.onload = function(){
+        try {
+            var W = img.naturalWidth, H = img.naturalHeight, vw = w.innerWidth || 390, vh = w.innerHeight || 844;
+            var k = Math.min(1, Math.max(vw / W, vh / H) / 8, 320 / Math.max(W, H));   // 铺满屏幕时小图的一点约等于屏幕上 8 点
+            var cv = d.createElement("canvas"), cw = cv.width = Math.max(2, Math.round(W * k)), ch = cv.height = Math.max(2, Math.round(H * k));
+            var g = cv.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(img, 0, 0, cw, ch);
+            var id = g.getImageData(0, 0, cw, ch), px = id.data, alpha = 0;
+            for (var i = 3; i < px.length; i += 4) alpha += px[i];
+            if (alpha / (cw * ch) < 40) return end({ none: true });   // 透明占位图 = 没有背景图
+            var sharp = ipeGlassEnds(px);
+            ipeGlassSmooth(px, cw, ch); g.putImageData(id, 0, 0);
+            end({ ok: true, blur: cv.toDataURL("image/png"), sharp: sharp, soft: ipeGlassEnds(px) });
+        } catch(e) { end({ ok: false }); }
+    };
+    img.onerror = function(){ end({ ok: false }); };
+    img.src = url;
+    return null;
+}
+/* 图里最暗、最亮的颜色（两头各去掉 7%，几颗星星不算） */
+function ipeGlassEnds(px) {
+    var list = [];
+    for (var i = 0; i < px.length; i += 4) { var c = [px[i], px[i + 1], px[i + 2]]; list.push({ c: c, l: ipeGlassLum(c) }); }
+    list.sort(function(a, b){ return a.l - b.l; });
+    return { lo: list[Math.floor(list.length * .07)].c, hi: list[Math.floor(list.length * .93)].c };
+}
+/* 横竖各抹三遍，每遍取左右各 2 点的平均，效果接近高斯模糊 */
+function ipeGlassSmooth(px, W, H) {
+    function line(start, step, n) {
+        var buf = [];
+        for (var c = 0; c < 4; c++) {
+            for (var i = 0; i < n; i++) buf[i] = px[start + i * step + c];
+            for (i = 0; i < n; i++) { var s = 0; for (var j = -2; j <= 2; j++) s += buf[Math.max(0, Math.min(n - 1, i + j))]; px[start + i * step + c] = s / 5; }
+        }
+    }
+    for (var r = 0; r < 3; r++) {
+        for (var y = 0; y < H; y++) line(y * W * 4, 4, W);
+        for (var x = 0; x < W; x++) line(x * 4, W * 4, H);
+    }
+}
+function ipeGlassApply(p, on) {
+    var d = ipeRootDocument(), html = d.documentElement, pane = p.querySelector(".ipe-glass-bg");
+    if (!on) {
+        ipeGlassWatch(p, false);
+        if (pane) pane.remove();
+        if (ipeGlass.vars) { ["ink", "fog", "acc", "on", "a", "solo", "cap"].forEach(function(k){ html.style.removeProperty("--ipe-g-" + k); }); ipeGlass.vars = ""; }
+        return;
+    }
+    var bg = null, pic = null;
+    try { bg = ipeGlassFindBg(); } catch(e) {}
+    if (bg && bg.wait) { ipeGlassSoon(400); if (ipeGlass.vars) return; bg = null; }
+    if (bg) { pic = ipeGlassBake(bg.url, function(){ ipeGlassSoon(0); }); if (pic && pic.none) bg = null; }
+    var tone = ipeGlassPalette(null);
+    var clear = ipeGlassLevel() === "clear";
+    if (pic && pic.ok) tone = ipeGlassPalette((clear ? pic.sharp : pic.soft)[tone.light ? "lo" : "hi"]);
+    ipeGlass.light = tone.light;
+    var rgb = function(c){ return c.map(Math.round).join(","); };
+    var vars = { ink: rgb(tone.ink), fog: rgb(tone.fog), acc: rgb(tone.acc), on: rgb(tone.on), a: tone.a.toFixed(2), solo: String(tone.solo), cap: String(tone.cap) };
+    var sig = JSON.stringify(vars);
+    if (sig !== ipeGlass.vars) { ipeGlass.vars = sig; Object.keys(vars).forEach(function(k){ html.style.setProperty("--ipe-g-" + k, vars[k]); }); }
+    /* 窗户：里面那层 <i> 跟酒馆铺背景的元素一样大、一样的铺法，位置在 ipeGlassPlace 里对齐 */
+    if (!pane) { pane = d.createElement("div"); pane.className = "ipe-glass-bg"; pane.setAttribute("aria-hidden", "true"); pane.appendChild(d.createElement("i")); p.insertBefore(pane, p.firstChild); }
+    var show = !!bg && !!pic;   // 小图还没好之前先用纯雾顶着
+    pane.style.display = show ? "" : "none";
+    ipeGlass.src = show ? bg.el : null;
+    if (show) {
+        var i = pane.firstChild.style, url = !clear && pic.ok ? pic.blur : bg.url;
+        var size = /^auto( auto)?$/.test(bg.size) && pic.w ? pic.w + "px " + pic.h + "px" : bg.size;
+        var mark = [bg.url, !clear && pic.ok, size, bg.pos, bg.rep].join("|");
+        if (ipeGlass.mark !== mark || !i.backgroundImage) {
+            ipeGlass.mark = mark;
+            i.backgroundImage = 'url("' + url.replace(/["\\]/g, "\\$&") + '")'; i.backgroundSize = size; i.backgroundPosition = bg.pos; i.backgroundRepeat = bg.rep;
+        }
+        pane.classList.toggle("ipe-glass-live", !clear && !pic.ok);
+    }
+    ipeGlassWatch(p, true);
+    ipeGlassPlace(p);
+}
+/* 对齐：面板里那块窗户挪到跟酒馆背景重合 */
+function ipeGlassPlace(p) {
+    try {
+        var pane = p && p.querySelector(".ipe-glass-bg"), src = ipeGlass.src; if (!pane || !src) return;
+        var a = p.getBoundingClientRect(), b = src.getBoundingClientRect(); if (!a.width) return;
+        var w = ipeRootWindow(), page = src.tagName === "BODY" || src.tagName === "HTML";   // 铺在 body / html 上的背景铺满整个窗口
+        var i = pane.firstChild.style;
+        i.left = Math.round((page ? 0 : b.left) - a.left - p.clientLeft) + "px"; i.top = Math.round((page ? 0 : b.top) - a.top - p.clientTop) + "px";
+        i.width = Math.round(page ? w.innerWidth : b.width) + "px"; i.height = Math.round(page ? w.innerHeight : b.height) + "px";
+    } catch(e) {}
+}
+function ipeGlassSoon(ms) {
+    clearTimeout(ipeGlass.timer);
+    ipeGlass.timer = setTimeout(function(){ ipeGlass.timer = 0; if (ipeThemeCurrent() === "glass") ipeApplyTheme(); }, ms);
+}
+/* 只在用着海玻璃时才盯：酒馆换主题改 html 的 style、换背景改 #bg1 的 style；面板展开收起、转屏时重新对齐。换成别的皮肤全部撤掉 */
+function ipeGlassWatch(p, on) {
+    var w = ipeRootWindow(), d = ipeRootDocument();
+    if (!on) {
+        clearTimeout(ipeGlass.timer);
+        if (ipeGlass.mo) ipeGlass.mo.disconnect();
+        if (ipeGlass.ro) ipeGlass.ro.disconnect();
+        if (ipeGlass.onResize) w.removeEventListener("resize", ipeGlass.onResize);
+        ipeGlass.mo = ipeGlass.ro = ipeGlass.onResize = ipeGlass.src = null; ipeGlass.mark = "";
+        return;
+    }
+    if (ipeGlass.onResize) return;
+    ipeGlass.onResize = function(){ ipeGlassPlace(p); };
+    w.addEventListener("resize", ipeGlass.onResize);
+    if (w.MutationObserver) {
+        ipeGlass.mo = new w.MutationObserver(function(){ ipeGlassSoon(150); });
+        [d.documentElement, d.body, d.getElementById("bg1"), d.getElementById("bg_custom")].forEach(function(el){ if (el) ipeGlass.mo.observe(el, { attributes: true, attributeFilter: ["style", "class"] }); });
+    }
+    if (w.ResizeObserver) { ipeGlass.ro = new w.ResizeObserver(ipeGlass.onResize); ipeGlass.ro.observe(p); }
+}
+/* 「备份与外观」里选雾的浓淡 */
+function ipeGlassBuildPicker(d, p, panel) {
+    var box = d.createElement("div"), lab = d.createElement("label"), sel = d.createElement("select"), hint = d.createElement(panel ? "div" : "small");
+    lab.textContent = "🫧 海玻璃的雾"; lab.htmlFor = sel.id = p + "-glass-fog";
+    if (!panel) { sel.className = "text_pole"; hint.style.color = "#888"; } else hint.className = "ipe-hint";
+    [["clear", "透明"], ["mist", "一层雾"], ["thick", "浓雾"]].forEach(function(o){ var op = d.createElement("option"); op.value = o[0]; op.textContent = o[1]; sel.appendChild(op); });
+    sel.value = ipeGlassLevel();
+    hint.textContent = "只管海玻璃这一套皮肤（标题栏的配色按钮点到 🫧）。颜色跟着酒馆主题走，底下透出来的是酒馆的背景图；背景太花、字看不清时雾会自动加厚。";
+    sel.addEventListener("change", function(){
+        save("glassFog", sel.value); ipeSaveNow();
+        ["ipe", "iped"].forEach(function(k){ var o = q("#" + k + "-glass-fog"); if (o) o.value = sel.value; });
+        ipeApplyTheme();
+        setStatus("海玻璃的雾：" + sel.options[sel.selectedIndex].textContent + (ipeThemeCurrent() === "glass" ? "" : "（换到 🫧 海玻璃那套皮肤才看得到）"), "#6ec577");
+    });
+    box.appendChild(lab); box.appendChild(sel); box.appendChild(hint);
+    return box;
 }
 
 function loadSettings() {
@@ -9724,7 +9958,7 @@ function ipeNotice(opts) {
     var kind = opts.kind || "error";                       // error | ok | info
     var sticky = opts.sticky === true;
     var ms = Number(opts.timeout) || (kind === "error" ? 9000 : 6000);
-    var mist = false; try { mist = cfg().mistTheme === true; } catch(e) {}
+    var mist = false; try { mist = ipeThemeLight(); } catch(e) {}
     var d = ipeRootDocument();
     var stack = ipeNoticeStack();
 
@@ -9816,7 +10050,7 @@ function ipeNoticeMirror(card, opts, accent, closeAll) {
         var drawer = q("#ipe-drawer .inline-drawer-content"); if (drawer) hosts.push(drawer);
         if (!hosts.length) return;
         var host = hosts[0];
-        var mist = false; try { mist = cfg().mistTheme === true; } catch(e) {}
+        var mist = false; try { mist = ipeThemeLight(); } catch(e) {}
         var m = host.ownerDocument.createElement("div");
         m.className = "ipe-notice-mirror";
         m.setAttribute("data-ipe-sticky", card.getAttribute("data-ipe-sticky"));
@@ -10994,6 +11228,7 @@ function ipeArrangeImageLayout() {
         var bk = ipeUiActions(d, panel); backup.appendChild(bk);
         ipeUiMoveButtons(bk, [p + "-pack-export-anchors", p + "-btn-save-now", p + "-notice-demo"]);
         ipeUiMove(backup, [p + "-show-quick-entry", p + "-quick-motion", p + "-open-panel"]);
+        try { backup.appendChild(ipeGlassBuildPicker(d, p, panel)); } catch(eGl) {}   // 2.57.0
         // 2.29.9 瘦身本聊天的生图记录（老聊天每楼存了整段 + 五层两份）
         var tidyRow = ipeUiActions(d, panel); backup.appendChild(tidyRow);
         var tidy = d.createElement(panel ? "button" : "input");
@@ -12147,7 +12382,7 @@ function ipeZoomOpen(ta) {
     try { if (ipeGachaUiPending || ipeGachaStale.tpl) ipeGachaFlushUI(true); } catch(eGa) {}   // 2.50.0 盲盒刚抽完界面还没跟上：先跟上，再把框里的字抄进弹层
     var d = ipeRootDocument();
     ipeZoomClose();
-    var mist = cfg().mistTheme === true;
+    var mist = ipeThemeLight();
     var ov = d.createElement("div");
     ov.id = "ipe-zoom-overlay";
     ov.className = "ipe-zoom-overlay" + (mist ? " ipe-mist" : "") + " ipe-skin-" + ipeThemeCurrent();

@@ -229,12 +229,12 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
         // 2.19.12 粉蓝海滩：配色按钮五档循环，海滩叠在浅色皮上
         w.eval('window.ui.ipeApplyTheme = ipeApplyTheme;');
-        settings.mistTheme = false; settings.apricotTheme = false; settings.jadeTheme = false; settings.beachTheme = false; settings.pearlTheme = false; settings.lemonTheme = false; settings.dangoTheme = false; settings.oreoTheme = false; settings.taroTheme = false; w.ui.ipeApplyTheme();
+        settings.mistTheme = false; settings.apricotTheme = false; settings.jadeTheme = false; settings.beachTheme = false; settings.pearlTheme = false; settings.lemonTheme = false; settings.dangoTheme = false; settings.oreoTheme = false; settings.taroTheme = false; settings.glassTheme = false; w.ui.ipeApplyTheme();
         const tt = d.querySelector('#ipe-theme-toggle');
-        const modeOf = () => ['taro','oreo','dango','lemon','pearl','beach','jade','apricot','mist'].find(k => panel.classList.contains('ipe-' + k)) || 'night';
+        const modeOf = () => ['glass','taro','oreo','dango','lemon','pearl','beach','jade','apricot','mist'].find(k => panel.classList.contains('ipe-' + k)) || 'night';
         const seq = [modeOf() + tt.textContent];
-        for (let i = 0; i < 10; i++) { tt.click(); seq.push(modeOf() + tt.textContent); }
-        check(seq.join(' ') === 'night🌙 mist☀️ apricot🌅 jade🌊 beach🏝️ pearl🐚 lemon🍋 dango🍡 oreo🍪 taro🧋 night🌙', '配色十档循环：月潮 → 海雾 → 杏岸 → 碧岸 → 粉蓝海滩 → 珠光海螺 → 柠檬海滩 → 草莓团子 → 奥利奥 → 香芋波波 → 月潮（' + seq.join(' ') + '）');
+        for (let i = 0; i < 11; i++) { tt.click(); seq.push(modeOf() + tt.textContent); }
+        check(seq.join(' ') === 'night🌙 mist☀️ apricot🌅 jade🌊 beach🏝️ pearl🐚 lemon🍋 dango🍡 oreo🍪 taro🧋 glass🫧 night🌙', '配色十一档循环：月潮 → 海雾 → 杏岸 → 碧岸 → 粉蓝海滩 → 珠光海螺 → 柠檬海滩 → 草莓团子 → 奥利奥 → 香芋波波 → 海玻璃 → 月潮（' + seq.join(' ') + '）');
         for (let i = 0; i < 4; i++) tt.click();
         check(settings.mistTheme === true && settings.beachTheme === true && settings.jadeTheme === false && settings.apricotTheme === false && panel.classList.contains('ipe-mist') && panel.classList.contains('ipe-beach') && !panel.classList.contains('ipe-jade'), '粉蓝海滩 = 浅色皮 + ipe-beach，杏岸 / 碧岸标记都清掉');
         check(fs.readFileSync(__dirname + '/style.css', 'utf8').includes('html body.ipe-skin-beach:not(#_) #ipe-chat-quick-entry svg stop:first-child'), '浮标有海滩配色规则');
@@ -261,13 +261,13 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
         check(d.querySelector('#ipe-zoom-overlay').classList.contains('ipe-skin-dango') && d.querySelector('#ipe-zoom-overlay').classList.contains('ipe-mist'), '放大编辑框带着当前皮肤的类（它挂在页面最外层，吃不到 body 上的类）');
         d.querySelector('#ipe-zoom-overlay .ipe-zoom-close').click();
         // 2.37.0 八套皮肤共用一套「贴纸」做工：形状规则只有一份，颜色走变量，每套皮肤各配一组（2.36.0 的打磨层并进来了）
-        const skinSel = ['', '.ipe-mist', '.ipe-apricot', '.ipe-jade', '.ipe-beach', '.ipe-pearl', '.ipe-lemon', '.ipe-dango', '.ipe-oreo', '.ipe-taro'];
+        const skinSel = ['', '.ipe-mist', '.ipe-apricot', '.ipe-jade', '.ipe-beach', '.ipe-pearl', '.ipe-lemon', '.ipe-dango', '.ipe-oreo', '.ipe-taro', '.ipe-glass'];
         check(css.includes('2.37.0 八套皮肤共用一套「贴纸」做工') && !css.includes('2.36.0 七套老皮肤的细节打磨') && !css.includes('html #ipe-panel.ipe-mist.ipe-dango '), '样式表里是共用做工层，旧的打磨层和草莓团子专用的面板规则都并掉了');
         const palSel = k => k ? 'html #ipe-panel' + k + ', html body.ipe-skin-' + k.slice(5) + ' #ipe-drawer {' : 'html #ipe-panel, html #ipe-drawer {';   // 2.43.0 起这组颜色抽屉也用，选择器里多了抽屉
-        check(skinSel.every(k => css.includes(palSel(k) + ' --ipe-sw-')) && skinSel.every(k => new RegExp(palSel(k).replace(/[.#{]/g, '\\$&') + '\\s+--dg-a: ').test(css)) && (css.match(/--dg-bullet: "/g) || []).length === 10, '十套皮肤各有一组自己的颜色（--dg-*）、开关颜色（--ipe-sw-*）和一个小标记');
+        check(skinSel.every(k => css.includes(palSel(k) + ' --ipe-sw-')) && skinSel.every(k => new RegExp(palSel(k).replace(/[.#{]/g, '\\$&') + '\\s+--dg-a: ').test(css)) && (css.match(/--dg-bullet: "/g) || []).length === 11, '十一套皮肤各有一组自己的颜色（--dg-*）、开关颜色（--ipe-sw-*）和一个小标记');
         check(css.includes('html #ipe-panel#ipe-panel .ipe-toggle { width: 38px') && /html #ipe-panel#ipe-panel \.ipe-section-body input\[type="checkbox"\] \{\s+width: 38px/.test(css), '总开关和小开关同一个尺寸（38×22）');
         check(css.includes('html #ipe-panel#ipe-panel .ipe-zoom-btn') && css.includes('.ipe-zoom-wrap > textarea { padding-right: 38px') && css.includes('html #ipe-panel#ipe-panel .ipe-panel-header::after') && css.includes('-webkit-mask: radial-gradient'), '⤢ 是小圆钮、文字给它让位；标题栏花边用遮罩切，什么底色都接得上');
-        check(['mist', 'apricot', 'jade', 'beach', 'pearl', 'lemon', 'dango', 'oreo', 'taro'].every(k => css.includes(':is(.ipe-zoom-overlay, .ipe-notice).ipe-skin-' + k + ' { --o-rim')) && css.includes(':is(.ipe-zoom-overlay, .ipe-notice) { --o-rim'), '放大编辑框、通知卡：九套各有一组颜色（月潮是默认那组）');
+        check(['mist', 'apricot', 'jade', 'beach', 'pearl', 'lemon', 'dango', 'oreo', 'taro', 'glass'].every(k => css.includes(':is(.ipe-zoom-overlay, .ipe-notice).ipe-skin-' + k + ' { --o-rim')) && css.includes(':is(.ipe-zoom-overlay, .ipe-notice) { --o-rim'), '放大编辑框、通知卡：九套各有一组颜色（月潮是默认那组）');
         // 2.38.0 奥利奥：第九档，黑白两色的极简皮；浮标换成一块奥利奥，投影是漫画那种实心黑影
         tt.click();
         check(settings.mistTheme === true && settings.oreoTheme === true && settings.dangoTheme === false && panel.classList.contains('ipe-mist') && panel.classList.contains('ipe-oreo') && !panel.classList.contains('ipe-dango') && d.body.classList.contains('ipe-skin-oreo') && !d.body.classList.contains('ipe-skin-dango'), '奥利奥 = 浅色皮 + ipe-oreo，草莓团子标记清掉');
@@ -283,8 +283,83 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
         w.eval('ipeZoomOpen')(d.querySelector('#ipe-base-template'));
         check(d.querySelector('#ipe-zoom-overlay').classList.contains('ipe-skin-taro'), '放大编辑框带着 ipe-skin-taro');
         d.querySelector('#ipe-zoom-overlay .ipe-zoom-close').click();
+        // 2.57.0 海玻璃：第十一档，透明 / 一层雾。颜色从酒馆主题现取，底下垫一块跟酒馆背景图对齐的「窗户」；浮标也透
+        w.eval('Object.assign(window.ui, { ipeGlass, ipeGlassParse, ipeGlassPalette, ipeGlassContrast, ipeGlassMix, ipeGlassLum, ipeGlassSmooth, ipeGlassFindBg, ipeThemeLight });');
+        const G = w.ui, root = d.documentElement, gv = k => root.style.getPropertyValue('--ipe-g-' + k), theme57 = (ink, fog, quote) => { root.style.setProperty('--SmartThemeBodyColor', ink); root.style.setProperty('--SmartThemeBlurTintColor', fog); root.style.setProperty('--SmartThemeQuoteColor', quote); };
+        const until57 = async (f, label) => { for (let i = 0; i < 200; i++) { if (f()) return check(true, label); await delay(20); } check(false, label); };
+        check(!gv('ink') && !panel.querySelector('.ipe-glass-bg') && !G.ipeGlass.mo && !G.ipeGlass.onResize, '没用海玻璃时：html 上没有它的颜色、面板里没有那块窗户、也不盯着酒馆');
+        d.body.insertAdjacentHTML('afterbegin', '<div id="bg1"></div>');
+        const bg57 = d.querySelector('#bg1');
+        /* jsdom 不解码图片：给一张上半黑、下半白的假图，看明暗量得对不对、雾抹没抹 */
+        const rawImage = w.Image, rawCreate = d.createElement.bind(d); let imgMode = 'ok', loads = 0;
+        w.Image = function(){ this.naturalWidth = 800; this.naturalHeight = 800; Object.defineProperty(this, 'src', { set: () => { loads++; setTimeout(() => imgMode === 'error' ? this.onerror() : this.onload(), 0); } }); };
+        d.createElement = tag => tag !== 'canvas' ? rawCreate(tag) : { width: 0, height: 0, toDataURL: () => 'data:image/png;base64,FOG', getContext() { const cv = this; return { drawImage() {}, putImageData() {}, getImageData() {
+            if (imgMode === 'tainted') throw Error('tainted');
+            const n = cv.width * cv.height, data = new Uint8ClampedArray(n * 4); for (let i = 0; i < n; i++) { const v = imgMode === 'dark' ? 12 : i < n / 2 ? 0 : 255; data.set([v, v, v, imgMode === 'blank' ? 0 : 255], i * 4); } return { data }; } }; } };
+        theme57('rgba(220, 220, 210, 1)', 'rgba(23, 23, 23, 0.6)', 'rgba(225, 138, 36, 1)');
+        bg57.style.backgroundImage = 'url("/backgrounds/a.jpg")'; bg57.style.backgroundSize = 'cover';
         tt.click();
-        check(settings.mistTheme === false && settings.taroTheme === false && settings.oreoTheme === false && settings.dangoTheme === false && settings.lemonTheme === false && settings.pearlTheme === false && !panel.classList.contains('ipe-oreo') && !panel.classList.contains('ipe-dango') && !panel.classList.contains('ipe-lemon') && !panel.classList.contains('ipe-mist'), '奥利奥再点一下回到月潮');
+        check(settings.glassTheme === true && settings.taroTheme === false && settings.mistTheme === false && panel.classList.contains('ipe-glass') && d.body.classList.contains('ipe-skin-glass') && !d.body.classList.contains('ipe-skin-taro') && tt.title.indexOf('海玻璃') >= 0, '香芋波波再点一下是海玻璃 🫧：面板、body 都挂上自己的类');
+        check(gv('ink') === '220,220,210' && gv('fog') === '23,23,23' && gv('acc') === '225,138,36' && !panel.classList.contains('ipe-mist') && !G.ipeThemeLight(), '颜色直接用酒馆主题的（字色、模糊底色、引号色）；字浅 = 深雾');
+        const pane57 = () => panel.querySelector(':scope > .ipe-glass-bg');
+        await until57(() => pane57() && pane57().style.display === '' && pane57().firstChild.style.backgroundImage.indexOf('data:image/png;base64,FOG') >= 0, '一层雾：面板里垫的是抹匀过的小图，不靠 backdrop-filter');
+        const aBright = Number(gv('a'));
+        check(loads === 1 && aBright > 0.5, '背景里有大片亮的：浅字下面的雾自动加厚（' + aBright + '）；图只读一次');
+        check(pane57().firstChild.style.backgroundSize === 'cover', '窗户跟酒馆同一种铺法');
+        /* 对齐：面板在哪儿、多高，窗户都跟酒馆背景重合 */
+        const rect = (l, t, W, H) => () => ({ left: l, top: t, width: W, height: H, right: l + W, bottom: t + H }), rawPanelRect = panel.getBoundingClientRect;
+        bg57.getBoundingClientRect = rect(0, 0, 390, 844); panel.getBoundingClientRect = rect(10, 180, 370, 590); w.dispatchEvent(new w.Event('resize'));
+        const i57 = pane57().firstChild.style;
+        check(i57.left === '-10px' && i57.top === '-180px' && i57.width === '390px' && i57.height === '844px', '窗户跟酒馆背景对齐（面板在 10,180，窗户往回挪 10,180）');
+        /* 透明 / 浓雾 */
+        const sel57 = d.querySelector('#ipe-glass-fog'), sel57d = d.querySelector('#iped-glass-fog');
+        check(!!sel57 && !!sel57d && sel57.value === 'mist' && !!sel57.closest('#ipe-section-backup') && !!sel57d.closest('[data-ipe-fold="drawer-image-backup"]') && [...sel57.options].map(o => o.textContent).join() === '透明,一层雾,浓雾', '「备份与外观」里能选 透明 / 一层雾 / 浓雾，小面板、抽屉都有，默认一层雾');
+        sel57d.value = 'clear'; sel57d.dispatchEvent(new w.Event('change', { bubbles: true }));
+        check(settings.glassFog === 'clear' && sel57.value === 'clear' && pane57().firstChild.style.backgroundImage.indexOf('a.jpg') >= 0, '在抽屉里选「透明」：小面板那边跟着变，窗户换成原图、不模糊');
+        sel57.value = 'mist'; sel57.dispatchEvent(new w.Event('change', { bubbles: true }));
+        /* 酒馆换背景、换主题：不用碰小海螺，自己跟上 */
+        imgMode = 'dark'; bg57.style.backgroundImage = 'url("/backgrounds/night.jpg")';
+        await until57(() => Number(gv('a')) === 0.36, '酒馆换成一张暗的背景：雾自己变薄（' + aBright + ' → 0.36）');
+        theme57('#5a4650', 'rgba(255, 244, 248, 0.8)', '#e2789a');
+        await until57(() => panel.classList.contains('ipe-mist') && d.body.classList.contains('ipe-skin-mist') && gv('fog') === '255,244,248', '酒馆换成粉色浅主题：字深 = 浅雾，雾是主题自己的奶粉色');
+        w.eval('ipeZoomOpen')(d.querySelector('#ipe-base-template'));
+        check(d.querySelector('#ipe-zoom-overlay').classList.contains('ipe-skin-glass') && d.querySelector('#ipe-zoom-overlay').classList.contains('ipe-mist'), '放大编辑框也跟着：海玻璃、浅底');
+        d.querySelector('#ipe-zoom-overlay .ipe-zoom-close').click();
+        /* 图读不了的几种 */
+        imgMode = 'tainted'; bg57.style.backgroundImage = 'url("https://img.example.com/x.jpg")';
+        await until57(() => pane57().classList.contains('ipe-glass-live') && pane57().firstChild.style.backgroundImage.indexOf('img.example.com') >= 0, '图床不让读像素：直接垫原图，模糊交给样式表');
+        imgMode = 'blank'; bg57.style.backgroundImage = 'url("/backgrounds/__transparent.png")';
+        /* 换图的一瞬间窗户本来就先收着，所以要等图读完、重画完（没有排着的重画）再看 */
+        const blank57 = () => Object.keys(G.ipeGlass.bake).filter(u => u.indexOf('__transparent') >= 0).map(u => G.ipeGlass.bake[u])[0];
+        await until57(() => blank57() && blank57().ready && !G.ipeGlass.timer && pane57().style.display === 'none', '背景是透明占位图 = 没有背景图：窗户收起来，面板自己半透明');
+        imgMode = 'ok';
+        const rawGCS = w.getComputedStyle;   // jsdom 不认多层背景，照真浏览器算出来的样子递给它
+        w.getComputedStyle = (el, p) => el === bg57 ? { backgroundImage: 'linear-gradient(rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.2)), url("http://localhost/backgrounds/b (1).jpg")', backgroundSize: 'auto, cover', backgroundPosition: '0% 0%, 50% 50%', backgroundRepeat: 'repeat, no-repeat', display: 'block', visibility: 'visible', opacity: '1' } : rawGCS.call(w, el, p);
+        const fb57 = G.ipeGlassFindBg(); w.getComputedStyle = rawGCS;
+        check(fb57 && fb57.url.indexOf('b (1).jpg') >= 0 && fb57.url.indexOf('"') < 0 && fb57.size === 'cover' && fb57.pos === '50% 50%' && fb57.rep === 'no-repeat', '图上叠了一层渐变的主题也认得出底下那张图（文件名带括号也行）');
+        /* 看得清：五种主题 × 从黑到白的背景 × 三种浓淡，卡片上的字跟底都分得开 */
+        let worst57 = 99, bad57 = [];
+        for (const [ink, fog, q57] of [['rgb(220,220,210)', 'rgba(23,23,23,1)', 'rgb(225,138,36)'], ['#7a5c6b', 'rgba(255,244,248,.8)', '#ff9db8'], ['#ffffff', '#ffffff', '#ffffff'], ['#222', '#222', '#222'], ['rgba(128,128,128,.9)', 'rgba(120,120,120,.5)', 'gray']]) {
+            theme57(ink, fog, q57);
+            for (const lv of ['clear', 'mist', 'thick']) for (const b of [0, 60, 128, 190, 255]) {
+                settings.glassFog = lv; const t = G.ipeGlassPalette([b, b, b]);
+                const c = G.ipeGlassContrast(t.ink, G.ipeGlassMix(G.ipeGlassMix([b, b, b], t.fog, t.a), t.fog, .3)); worst57 = Math.min(worst57, c);
+                if (c < 4 || G.ipeGlassContrast(t.acc, t.on) < 3) bad57.push(ink + ' ' + lv + ' ' + b + ' ' + c.toFixed(1));
+            }
+        }
+        settings.glassFog = 'mist';
+        check(bad57.length === 0, '字都读得清：字色和雾色撞在一起的主题也会自己分开（75 种搭配，最差对比度 ' + worst57.toFixed(1) + '）' + bad57.join('；'));
+        check(JSON.stringify([G.ipeGlassParse('#fff'), G.ipeGlassParse('rgb(1 2 3 / 50%)'), G.ipeGlassParse('color(srgb 1 0 0.5)'), G.ipeGlassParse('oklch(0.5 0.1 20)')]) === '[[255,255,255,1],[1,2,3,0.5],[255,0,127.5,1],null]', '主题颜色的几种写法都认，认不了的回默认色');
+        const px57 = new Uint8ClampedArray(9 * 9 * 4).fill(0); px57[40 * 4] = 255; G.ipeGlassSmooth(px57, 9, 9);
+        check(px57[40 * 4] < 40 && px57[41 * 4] > 0 && px57[31 * 4] > 0, '抹雾：一个亮点被抹开到四周');
+        check(css.includes('html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry svg stop:last-child { stop-color: rgb(var(--ipe-g-fog)) !important; stop-opacity: var(--ipe-g-cap)') && String(capD.style.getPropertyValue('filter')).indexOf('0,0,0,.18') >= 0, '浮标是透的：底色用主题的雾、半透明，影子放淡');
+        const css57 = css.slice(css.indexOf('海玻璃 🫧（2.57.0）'), css.indexOf('2.38.1 抽屉按钮不吃酒馆主题的特效'));
+        check(css57.length > 3000 && !/backdrop-filter|animation|transition/.test(css57) && (css57.match(/filter:/g) || []).length === 1, '这套皮肤不用 backdrop-filter、不加动画（iPhone 上那是每一帧重算一遍的）');
+        w.Image = rawImage; d.createElement = rawCreate; panel.getBoundingClientRect = rawPanelRect;
+        tt.click();
+        check(!settings.glassTheme && !panel.classList.contains('ipe-glass') && !d.body.classList.contains('ipe-skin-glass') && !panel.querySelector('.ipe-glass-bg') && !/--ipe-g-/.test(root.getAttribute('style') || '') && !G.ipeGlass.mo && !G.ipeGlass.onResize, '换走海玻璃：窗户拆掉、html 上的颜色抹掉、不再盯着酒馆');
+        bg57.remove(); ['BodyColor', 'BlurTintColor', 'QuoteColor'].forEach(k => root.style.removeProperty('--SmartTheme' + k));
+        check(settings.mistTheme === false && settings.taroTheme === false && settings.oreoTheme === false && settings.dangoTheme === false && settings.lemonTheme === false && settings.pearlTheme === false && !panel.classList.contains('ipe-oreo') && !panel.classList.contains('ipe-dango') && !panel.classList.contains('ipe-lemon') && !panel.classList.contains('ipe-mist'), '海玻璃再点一下回到月潮');
         check(!d.body.classList.contains('ipe-skin-mist') && !d.body.classList.contains('ipe-skin-lemon') && !d.body.classList.contains('ipe-skin-dango') && !d.body.classList.contains('ipe-skin-oreo') && !d.body.classList.contains('ipe-skin-taro') && !panel.classList.contains('ipe-taro'), '月潮：body 上没有任何 ipe-skin-* 类');
         check(String(capD.style.getPropertyValue('filter')).indexOf('rgba(0,0,0') >= 0, '回到月潮：浮标投影换回原来的');
 
@@ -517,7 +592,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
         check(css.includes('#ipe-panel .ipe-undo-row { padding-right: var(--ipe-thumb); }'), '面板里那一排给拇指留了右边的滑动道');
         // 2.43.0 抽屉用上小面板那套做工：颜色共用同一组变量；这一层不许出现会让 iPhone 漏画的东西
         const D43 = 'html body:not(#_) #ipe-drawer#ipe-drawer';
-        const IPE_SKINS_9 = ['night', 'mist', 'apricot', 'jade', 'beach', 'pearl', 'lemon', 'dango', 'oreo', 'taro'];   // 2.49.0 起是十套，名字留着没改
+        const IPE_SKINS_9 = ['night', 'mist', 'apricot', 'jade', 'beach', 'pearl', 'lemon', 'dango', 'oreo', 'taro', 'glass'];   // 2.57.0 起是十一套，名字留着没改
         const blk43 = css.slice(css.indexOf('2.43.0 抽屉（酒馆「扩展」页里那一份）也用上同一套做工'));
         check(blk43.length > 2000 && IPE_SKINS_9.every(k => k === 'night' ? css.includes('html #ipe-panel, html #ipe-drawer {') : css.includes('html #ipe-panel.ipe-' + k + ', html body.ipe-skin-' + k + ' #ipe-drawer {')), '九套皮肤那组颜色（--dg-*）抽屉和小面板共用同一处定义，不另抄一份');
         const shared43 = k => (css.match(new RegExp('html #ipe-panel\\.ipe-' + k + ', html body\\.ipe-skin-' + k + ' #ipe-drawer \\{[^}]*--dg-a:[^}]*\\}')) || ['background'])[0];
@@ -537,7 +612,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
         check(g44.style.display === 'none' && p44.style.display === 'none' && w.eval('cfg().guideState') === 'done', '点 ×：两张一起关掉');
         check(css.includes('html:not(#_) body #ipe-panel#ipe-panel .ipe-guide-step { padding-right: var(--ipe-thumb); }') && css.includes(':is(html #ipe-panel#ipe-panel, html body:not(#_) #ipe-drawer#ipe-drawer) .ipe-guide {'), '引导卡的样式小面板、抽屉共用一份；小面板里按钮不伸进拇指滑动道');
         // 2.45.0 样式表清掉了从没生效的旧规则（一直被后面的做工层盖住的那些）：清掉的不能回来，活着的各层都还在
-        check(css.length < 180000, '样式表瘦下来了（原来 18.9 万字，2.45.0 清掉约 2.8 万；之后每加一套皮肤多三四千字）：现在 ' + css.length + ' 字');
+        check(css.length < 184000, '样式表瘦下来了（原来 18.9 万字，2.45.0 清掉约 2.8 万；之后每加一套皮肤多三四千字）：现在 ' + css.length + ' 字');
         check(['html #ipe-panel.ipe-beach .ipe-btn {', '#ipe-panel .ipe-toggle-slider::before {', '#ipe-drawer#ipe-drawer [data-ipe-tone="ok"]', 'html body.ipe-skin-dango:not(#_) #ipe-drawer input[type="checkbox"]:checked {', 'html #ipe-panel#ipe-panel .ipe-undo-row .ipe-btn.ipe-undo-item'].every(x => !css.includes(x)), '被做工层盖住、从没生效过的旧规则清掉了（各皮肤旧的按钮 / 开关 / 抽屉开关那些）');
         check(['2.37.0 八套皮肤共用一套「贴纸」做工', '2.43.0 抽屉（酒馆「扩展」页里那一份）也用上同一套做工', 'html #ipe-panel#ipe-panel .ipe-btn {', '@media (max-width: 480px)', '@media (prefers-reduced-motion: reduce)', '@keyframes ipe-card-flash', '.ipe-notice[class*="ipe-skin-"].ipe-notice-error'].every(x => css.includes(x)) && (css.match(/@keyframes /g) || []).length === 19 && (css.match(/@media /g) || []).length === 10, '活着的都在：两层做工、媒体查询 10 处、动画 19 个（2.49.0 香芋波波的浮标加了两个）、名字是运行时拼出来的通知卡规则');
         // 2.46.0 公共块跟画风解绑：抽屉里也是同一套（挂哪份单独选、「挂这一份」按钮、没有批量挂接）
