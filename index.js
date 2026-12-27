@@ -4,7 +4,7 @@
  */
 
 const EXT_NAME = "image-prompt-extractor";
-var IPE_VERSION = "2.57.0";
+var IPE_VERSION = "2.58.0";
 /* 内置生图包裹（2.14.0）：默认模板、新建模板的初值、挂账剥标签的兜底，都认这一个。
    之前是 image###…###；老聊天里已经注入过的 image### 楼仍按 IPE_LEGACY_IMAGE_TEMPLATE 剥，不留脏正文。 */
 var IPE_DEFAULT_IMAGE_TEMPLATE = "<draw>{Description}</draw>";
@@ -308,7 +308,7 @@ function ipeCapsuleShadow() {
     var t = ipeThemeCurrent();
     if (t === "oreo") return "drop-shadow(1.5px 1.5px 0 rgba(17,17,17,.90))";   // 漫画里那种偏右下的实心黑影
     if (t === "taro") return "drop-shadow(0 2px 5px rgba(140,110,200,.42))";     // 香芋波波：淡紫的
-    if (t === "glass") return "drop-shadow(0 1px 2px rgba(0,0,0,.18))";          // 海玻璃：很淡的一点，重了会从透明的胶囊里透出来
+    if (t === "glass") return "drop-shadow(0 0 1.5px rgba(160,190,255,.40))";     // 海玻璃：泡泡外面一圈很淡的光，不用黑影（会从泡泡里透出来，显脏）
     return t === "dango" ? "drop-shadow(0 2px 5px rgba(240,120,155,.40))" : "drop-shadow(0 3px 7px rgba(0,0,0,.30))";
 }
 function ipeApplyTheme() {
@@ -366,7 +366,7 @@ function ipeApplyTheme() {
    看得清：背景越亮（浅字）或越暗（深字），雾自动加厚，加到字读得清为止。
    酒馆换主题、换背景图，这边跟着换。
    ============================================================ */
-var IPE_GLASS_FOG = { clear: { a: .14, read: 4.5, solo: .82, cap: .42 }, mist: { a: .36, read: 5.5, solo: .90, cap: .66 }, thick: { a: .64, read: 6, solo: .95, cap: .84 } };   // a 铺在背景图上的雾；read 字和底至少差多少（对比度）；solo 没有背景图时的雾；cap 浮标的雾
+var IPE_GLASS_FOG = { clear: { a: .14, read: 4.5, solo: .82, cap: .05 }, mist: { a: .36, read: 5.5, solo: .90, cap: .12 }, thick: { a: .64, read: 6, solo: .95, cap: .32 } };   // a 铺在背景图上的雾；read 字和底至少差多少（对比度）；solo 没有背景图时的雾；cap 浮标的雾（2.58.0 起是一颗泡泡，几乎全透，IPE 三个字自己带一圈雾边）
 var ipeGlass = { light: false, vars: "", src: "", mark: "", bake: {}, mo: null, ro: null, onResize: null, timer: 0 };
 
 function ipeGlassLevel() { var f = cfg().glassFog; return IPE_GLASS_FOG[f] ? f : "mist"; }
@@ -10468,6 +10468,14 @@ function createChatQuickButton() {
         + '<circle cx="19.4" cy="33.6" r="2.6" fill="#4E3D58"><animate attributeName="cy" values="33.6;31.2;33.6;33.6" keyTimes="0;.18;.36;1" dur="3.6s" begin="0s" repeatCount="indefinite"/></circle>'
         + '<circle cx="24.5" cy="34.4" r="2.6" fill="#4E3D58"><animate attributeName="cy" values="34.4;32;34.4;34.4" keyTimes="0;.18;.36;1" dur="3.6s" begin="0.3s" repeatCount="indefinite"/></circle>'
         + '<circle cx="29" cy="32.6" r="2.6" fill="#4E3D58"><animate attributeName="cy" values="32.6;30.2;32.6;32.6" keyTimes="0;.18;.36;1" dur="3.6s" begin="0.6s" repeatCount="indefinite"/></circle>'
+        + '</g>'
+        /* 2.58.0 海玻璃皮肤的浮标：一颗拉长的肥皂泡——中间是空的，只有边上一圈会变色的薄膜、两道反光，右边三个小泡泡轻轻浮（关了「浮标动效」就不动）。颜色在 style.css，平时藏着 */
+        + '<g class="ipe-cap-glass" style="display:none" fill="none"><defs><linearGradient id="pkIPE-film" x1="0" y1="0" x2="1" y2="1"><stop offset="0"/><stop offset=".28"/><stop offset=".52"/><stop offset=".76"/><stop offset="1"/></linearGradient></defs>'
+        + '<rect x="7" y="7" width="106" height="30" rx="15" stroke-width="10" opacity=".15"/><rect x="4" y="4" width="112" height="36" rx="18" stroke-width="5" opacity=".38"/><rect x="1.5" y="1.5" width="117" height="41" rx="20.5" stroke-width="2.4"/>'
+        + '<path d="M8.5 17.5 Q11.5 9 22 7.2" stroke-width="3.2" stroke-linecap="round"/><path d="M28 6.8 L30.5 6.7" stroke-width="3" stroke-linecap="round"/><path d="M111.5 27.5 Q108.5 35 99.5 36.8" stroke-width="2.2" stroke-linecap="round" opacity=".75"/>'
+        + '<circle cx="93.5" cy="29.5" r="3.6" stroke-width="1.5"><animate attributeName="cy" values="29.5;26.5;29.5" dur="4.2s" begin="0s" repeatCount="indefinite"/></circle>'
+        + '<circle cx="103" cy="22" r="2.6" stroke-width="1.4"><animate attributeName="cy" values="22;18.5;22" dur="3.6s" begin="0.6s" repeatCount="indefinite"/></circle>'
+        + '<circle cx="95" cy="15" r="1.9" stroke-width="1.3"><animate attributeName="cy" values="15;12.5;15" dur="3s" begin="1.1s" repeatCount="indefinite"/></circle>'
         + '</g></svg>';
     btn.title = "可移动 IPE 快捷入口：拖动移动，点击打开小面板";
 

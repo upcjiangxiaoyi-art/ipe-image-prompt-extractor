@@ -352,7 +352,18 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
         check(JSON.stringify([G.ipeGlassParse('#fff'), G.ipeGlassParse('rgb(1 2 3 / 50%)'), G.ipeGlassParse('color(srgb 1 0 0.5)'), G.ipeGlassParse('oklch(0.5 0.1 20)')]) === '[[255,255,255,1],[1,2,3,0.5],[255,0,127.5,1],null]', '主题颜色的几种写法都认，认不了的回默认色');
         const px57 = new Uint8ClampedArray(9 * 9 * 4).fill(0); px57[40 * 4] = 255; G.ipeGlassSmooth(px57, 9, 9);
         check(px57[40 * 4] < 40 && px57[41 * 4] > 0 && px57[31 * 4] > 0, '抹雾：一个亮点被抹开到四周');
-        check(css.includes('html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry svg stop:last-child { stop-color: rgb(var(--ipe-g-fog)) !important; stop-opacity: var(--ipe-g-cap)') && String(capD.style.getPropertyValue('filter')).indexOf('0,0,0,.18') >= 0, '浮标是透的：底色用主题的雾、半透明，影子放淡');
+        /* 2.58.0 浮标是一颗肥皂泡：中间几乎全透、只有边上有薄膜；面板的泡泡感 */
+        const cap58 = d.querySelector('#ipe-chat-quick-entry'), rects58 = [...cap58.querySelectorAll('svg > g.ipe-cap-glass > rect')], head58 = 'html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry ';
+        const a58 = ['clear', 'mist', 'thick'].map(lv => { settings.glassFog = lv; return G.ipeGlassPalette([20, 20, 20]).cap; }); settings.glassFog = 'mist';
+        check(a58[0] <= .1 && a58[1] <= .2 && a58[2] <= .35 && a58[0] < a58[1] && a58[1] < a58[2] && css.includes('#pkIPE-bg stop { stop-color: rgb(var(--ipe-g-fog)) !important; stop-opacity: var(--ipe-g-cap); }'), '浮标中间是透的：雾只有一点点（' + a58.join(' / ') + '），越浓的档越厚');
+        check(rects58.length === 3 && cap58.querySelector('.ipe-cap-glass').getAttribute('fill') === 'none' && rects58.every(r => !r.getAttribute('fill')) && cap58.querySelector('.ipe-cap-glass').style.display === 'none' && cap58.querySelectorAll('.ipe-cap-glass circle animate').length === 3, '浮标里有一颗泡泡：三圈薄膜都是空心的，三个小泡泡会浮；平时藏着');
+        check(css.includes(head58 + 'svg > g.ipe-cap-glass { display: inline !important; }') && css.includes(head58 + 'svg > circle { display: none !important; }') && css.includes(head58 + '.ipe-cap-glass :is(rect, circle) { stroke: url(#pkIPE-film) !important; }') && [1, 2, 3, 4, 5].every(n => css.includes('.ipe-cap-glass stop:nth-child(' + n + ') { stop-color: var(--ipe-film-' + n + ')') && (css.match(new RegExp('--ipe-film-' + n + ': #', 'g')) || []).length === 2) && !!cap58.querySelector('#pkIPE-film') && cap58.querySelectorAll('#pkIPE-film stop').length === 5, '海玻璃时换成泡泡：收起涟漪，薄膜五种颜色，深浅主题各一组');
+        check(/#ipe-chat-quick-entry svg text \{[^}]*stroke: rgba\(var\(--ipe-g-fog\), \.\d+\)[^}]*paint-order: stroke/.test(css), 'IPE 三个字带一圈雾边，压在聊天字上也认得出');
+        check(String(capD.style.getPropertyValue('filter')).indexOf('0,0,0') < 0, '泡泡不用黑影子（会从透明的地方透出来）');
+        const float58 = decodeURIComponent((css.match(/--bub-float: url\("data:image\/svg\+xml,([^"]+)"\)/) || [])[1] || ''), fd58 = new w.DOMParser().parseFromString(float58, 'image/svg+xml');
+        const out58 = [...fd58.querySelectorAll('use')].map(u => u.getAttribute('transform').match(/[\d.]+/g).map(Number)).filter(([x, y, k]) => x - 10.4 * k < 0 || x + 10.4 * k > 60 || y - 10.4 * k < 0 || y + 10.4 * k > 640);
+        check(!fd58.querySelector('parsererror') && fd58.querySelectorAll('use').length >= 8 && out58.length === 0, '两边飘的小泡泡：小图是好的，没有哪个被图边切掉一块（' + fd58.querySelectorAll('use').length + ' 个）');
+        check(css.includes(':is(body, .ipe-zoom-overlay, .ipe-notice).ipe-skin-glass {') && /ipe-glass \.ipe-section-body input\[type="checkbox"\]::before[^{]*\{ content: none !important; \}/.test(css), '弹层、通知卡也拿得到泡泡的颜色；开关的泡泡滑块上不画酒馆那个黑勾');
         const css57 = css.slice(css.indexOf('海玻璃 🫧（2.57.0）'), css.indexOf('2.38.1 抽屉按钮不吃酒馆主题的特效'));
         check(css57.length > 3000 && !/backdrop-filter|animation|transition/.test(css57) && (css57.match(/filter:/g) || []).length === 1, '这套皮肤不用 backdrop-filter、不加动画（iPhone 上那是每一帧重算一遍的）');
         w.Image = rawImage; d.createElement = rawCreate; panel.getBoundingClientRect = rawPanelRect;
@@ -612,7 +623,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
         check(g44.style.display === 'none' && p44.style.display === 'none' && w.eval('cfg().guideState') === 'done', '点 ×：两张一起关掉');
         check(css.includes('html:not(#_) body #ipe-panel#ipe-panel .ipe-guide-step { padding-right: var(--ipe-thumb); }') && css.includes(':is(html #ipe-panel#ipe-panel, html body:not(#_) #ipe-drawer#ipe-drawer) .ipe-guide {'), '引导卡的样式小面板、抽屉共用一份；小面板里按钮不伸进拇指滑动道');
         // 2.45.0 样式表清掉了从没生效的旧规则（一直被后面的做工层盖住的那些）：清掉的不能回来，活着的各层都还在
-        check(css.length < 184000, '样式表瘦下来了（原来 18.9 万字，2.45.0 清掉约 2.8 万；之后每加一套皮肤多三四千字）：现在 ' + css.length + ' 字');
+        check(css.length < 190000, '样式表瘦下来了（原来 18.9 万字，2.45.0 清掉约 2.8 万；之后每加一套皮肤多三四千字，2.58.0 的泡泡多四千字）：现在 ' + css.length + ' 字');
         check(['html #ipe-panel.ipe-beach .ipe-btn {', '#ipe-panel .ipe-toggle-slider::before {', '#ipe-drawer#ipe-drawer [data-ipe-tone="ok"]', 'html body.ipe-skin-dango:not(#_) #ipe-drawer input[type="checkbox"]:checked {', 'html #ipe-panel#ipe-panel .ipe-undo-row .ipe-btn.ipe-undo-item'].every(x => !css.includes(x)), '被做工层盖住、从没生效过的旧规则清掉了（各皮肤旧的按钮 / 开关 / 抽屉开关那些）');
         check(['2.37.0 八套皮肤共用一套「贴纸」做工', '2.43.0 抽屉（酒馆「扩展」页里那一份）也用上同一套做工', 'html #ipe-panel#ipe-panel .ipe-btn {', '@media (max-width: 480px)', '@media (prefers-reduced-motion: reduce)', '@keyframes ipe-card-flash', '.ipe-notice[class*="ipe-skin-"].ipe-notice-error'].every(x => css.includes(x)) && (css.match(/@keyframes /g) || []).length === 19 && (css.match(/@media /g) || []).length === 10, '活着的都在：两层做工、媒体查询 10 处、动画 19 个（2.49.0 香芋波波的浮标加了两个）、名字是运行时拼出来的通知卡规则');
         // 2.46.0 公共块跟画风解绑：抽屉里也是同一套（挂哪份单独选、「挂这一份」按钮、没有批量挂接）

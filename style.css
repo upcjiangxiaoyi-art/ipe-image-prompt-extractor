@@ -3038,14 +3038,10 @@ html #ipe-panel.ipe-glass {
 .ipe-glass-live > i { filter: blur(18px); }   /* 跨站的图没法先抹好，由浏览器模糊；静止的一层，不跟着聊天重算 */
 .ipe-glass-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(150deg, rgba(255,255,255,.14), transparent 38%), rgba(var(--ipe-g-fog), var(--ipe-g-a)); }
 html #ipe-panel#ipe-panel.ipe-glass *, html body.ipe-skin-glass:not(#_) :is(#ipe-drawer, #ipe-chat-quick-entry) *, html :is(.ipe-zoom-overlay, .ipe-notice).ipe-skin-glass * { text-shadow: none !important; }   /* 酒馆给全页每个字加了影子，浅雾上会糊 */
-/* 玻璃的边：细线，不要贴纸那道厚度，也不要花边 */
+/* 不要贴纸那道厚度，也不要花边 */
 html #ipe-panel#ipe-panel.ipe-glass { border-width: 1px !important; }
 html #ipe-panel#ipe-panel.ipe-glass .ipe-panel-header { border-bottom: 1px solid var(--dg-a-soft) !important; }
 :is(html #ipe-panel#ipe-panel.ipe-glass .ipe-panel-header, html body.ipe-skin-glass:not(#_) #ipe-drawer#ipe-drawer .inline-drawer-toggle)::after { content: none; }
-html #ipe-panel#ipe-panel.ipe-glass :is(.ipe-tabs, .ipe-section:not(#ipe-section-ledger):not(#ipe-section-bind), .ipe-desk-card, .ipe-fold, .ipe-btn, .ipe-card-lock, .ipe-guide),
-html body.ipe-skin-glass:not(#_) #ipe-drawer#ipe-drawer :is(.ipe-tabs, .ipe-organized-card, .ipe-desk-card, .ipe-fold, .menu_button, input[type="button"], .ipe-guide) { border-width: 1px !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.12) !important; }
-html #ipe-panel#ipe-panel.ipe-glass .ipe-tab.ipe-tab-on,
-html body.ipe-skin-glass:not(#_) #ipe-drawer#ipe-drawer .ipe-tab.ipe-tab-on { box-shadow: inset 0 -2px 0 var(--dg-a) !important; }
 html #ipe-panel#ipe-panel.ipe-glass .ipe-section-body .ipe-switch-row,
 html body.ipe-skin-glass:not(#_) #ipe-drawer#ipe-drawer .ipe-switch-row { background: var(--dg-fold) !important; }
 html #ipe-panel.ipe-glass.ipe-glass, html body.ipe-skin-glass.ipe-skin-glass #ipe-drawer { --dg-ok-soft: rgba(90,190,120,.18); --dg-err-soft: rgba(225,85,95,.18); --dg-warn-soft: rgba(230,180,70,.20); }
@@ -3061,13 +3057,63 @@ html body.ipe-skin-glass:not(#_) #ipe-drawer > .inline-drawer { background: rgba
 html body.ipe-skin-glass:not(#_) #ipe-drawer#ipe-drawer > .inline-drawer { border-width: 1px !important; box-shadow: none !important; }
 /* 放大编辑框、通知卡：要读字、要一眼看见，雾厚一些 */
 :is(.ipe-zoom-overlay, .ipe-notice).ipe-skin-glass { --o-rim: rgba(255,255,255,.30); --o-ring: rgba(0,0,0,.10); --o-bg: rgba(var(--ipe-g-fog), .97); --o-field: rgba(var(--ipe-g-ink), .06); --o-ink: rgb(var(--ipe-g-ink)); --o-sub: rgba(var(--ipe-g-ink), .82); --o-line: rgba(var(--ipe-g-ink), .24); --o-soft: rgba(var(--ipe-g-ink), .14); --o-ok: rgba(var(--ipe-g-ink), .28); --o-head: rgba(var(--ipe-g-ink), .06); --o-p: rgb(var(--ipe-g-acc)); --o-p-edge: rgb(var(--ipe-g-acc)); --o-p-thick: rgba(var(--ipe-g-acc), .5); --o-p-ink: rgb(var(--ipe-g-on)); --o-veil: rgba(0,0,0,.34); --o-err: #d0727c; --o-accent: rgb(var(--ipe-g-acc)); }
-/* 浮标：一颗透明的胶囊，底下的聊天看得见；海螺、涟漪、IPE 三个字都用酒馆的字色 */
-html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry svg stop:first-child,
-html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry svg stop:last-child { stop-color: rgb(var(--ipe-g-fog)) !important; stop-opacity: var(--ipe-g-cap); }
-html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry svg > rect { stroke: rgba(var(--ipe-g-ink), .55) !important; stroke-width: 2px !important; }
-html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry svg text { fill: rgb(var(--ipe-g-ink)) !important; }
-html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry svg > circle,
-html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry svg > g path { stroke: rgb(var(--ipe-g-ink)) !important; }
+/* 浮标（2.58.0）：一颗肥皂泡。中间几乎全透，边上一圈会变色的薄膜 + 反光（index.js 里的 g.ipe-cap-glass）；IPE 三个字带一圈雾边，压在聊天字上也认得出 */
+html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry #pkIPE-bg stop { stop-color: rgb(var(--ipe-g-fog)) !important; stop-opacity: var(--ipe-g-cap); }
+html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry svg > circle { display: none !important; }
+html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry svg > g.ipe-cap-glass { display: inline !important; }
+html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry svg > g:not(.ipe-cap-glass) path { stroke: rgb(var(--ipe-g-ink)) !important; }
+html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry svg text { fill: rgb(var(--ipe-g-ink)) !important; stroke: rgba(var(--ipe-g-fog), .55); stroke-width: 3.6px; stroke-linejoin: round; paint-order: stroke; }
+html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry .ipe-cap-glass :is(rect, circle) { stroke: url(#pkIPE-film) !important; }
+html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry .ipe-cap-glass path { stroke: #ffffff !important; }
+html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry .ipe-cap-glass stop:nth-child(1) { stop-color: var(--ipe-film-1) !important; }
+html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry .ipe-cap-glass stop:nth-child(2) { stop-color: var(--ipe-film-2) !important; }
+html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry .ipe-cap-glass stop:nth-child(3) { stop-color: var(--ipe-film-3) !important; }
+html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry .ipe-cap-glass stop:nth-child(4) { stop-color: var(--ipe-film-4) !important; }
+html body.ipe-skin-glass:not(#_) #ipe-chat-quick-entry .ipe-cap-glass stop:nth-child(5) { stop-color: var(--ipe-film-5) !important; }
+
+/* 泡泡感（2.58.0）：卡片、按钮、圆钮、开关都是一颗颗泡泡——边上一圈粉 / 青的薄膜光，左上一点反光；底下飘着几个小泡泡。全是静止的颜色，不动 */
+:is(body, .ipe-zoom-overlay, .ipe-notice).ipe-skin-glass {
+    --ipe-film-1: #ffa3d8; --ipe-film-2: #ffe0a6; --ipe-film-3: #a6f5d6; --ipe-film-4: #92cfff; --ipe-film-5: #cdaaff;
+    --bub-edge: rgba(255,170,220,.50) rgba(190,180,255,.48) rgba(140,210,255,.56) rgba(215,170,245,.46);
+    --bub-in: inset 0 1.5px 1px -.5px rgba(255,255,255,.55), inset 7px 6px 12px -8px rgba(255,165,220,.60), inset -7px -6px 12px -8px rgba(125,210,255,.62);
+    --bub-spot: radial-gradient(8px 3.2px at 17px 7px, rgba(255,255,255,.62), rgba(255,255,255,0) 100%);
+    --bub-dot: radial-gradient(circle at 31% 25%, rgba(255,255,255,.85) 0 1.6px, rgba(255,255,255,0) 4px);
+}
+body.ipe-skin-glass.ipe-skin-mist, :is(.ipe-zoom-overlay, .ipe-notice).ipe-skin-glass.ipe-mist {
+    --ipe-film-1: #f07fbe; --ipe-film-2: #f2b469; --ipe-film-3: #56c9aa; --ipe-film-4: #55abef; --ipe-film-5: #a17fea;
+    --bub-edge: rgba(240,140,195,.55) rgba(160,155,240,.52) rgba(100,180,240,.60) rgba(215,145,225,.50);
+    --bub-in: inset 0 1.5px 1px -.5px rgba(255,255,255,.95), inset 7px 6px 12px -8px rgba(245,130,195,.55), inset -7px -6px 12px -8px rgba(90,180,245,.60);
+    --bub-spot: radial-gradient(9px 3.6px at 17px 7px, rgba(255,255,255,.98), rgba(255,255,255,0) 100%);
+    --bub-dot: radial-gradient(circle at 31% 25%, #ffffff 0 2px, rgba(255,255,255,0) 5px);
+}
+html body.ipe-skin-glass { --bub-float: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 640'%3E%3Cdefs%3E%3ClinearGradient id='f' x2='1' y2='1'%3E%3Cstop stop-color='%23ffa3d8'/%3E%3Cstop offset='.5' stop-color='%23a6f5d6'/%3E%3Cstop offset='1' stop-color='%239fb8ff'/%3E%3C/linearGradient%3E%3Cg id='b' fill='none' stroke='url(%23f)'%3E%3Ccircle r='10' stroke-width='.6'/%3E%3Ccircle r='8.8' stroke-width='2.2' opacity='.3'/%3E%3Cpath d='M-7-2Q-5.6-6-2-7M5.6 5.2Q4.4 6.6 2.6 7.2' stroke='%23fff' stroke-width='1.2' stroke-linecap='round'/%3E%3C/g%3E%3C/defs%3E%3Cg opacity='.7'%3E%3Cuse href='%23b' transform='translate(28 58)scale(2.2)'/%3E%3Cuse href='%23b' transform='translate(45 96)scale(.8)'/%3E%3Cuse href='%23b' transform='translate(17 150)scale(1)'/%3E%3Cuse href='%23b' transform='translate(31 238)scale(2.7)'/%3E%3Cuse href='%23b' transform='translate(46 300)scale(.7)'/%3E%3Cuse href='%23b' transform='translate(18 352)scale(1.3)'/%3E%3Cuse href='%23b' transform='translate(34 410)scale(1.1)'/%3E%3Cuse href='%23b' transform='translate(30 486)scale(2)'/%3E%3Cuse href='%23b' transform='translate(16 536)scale(.9)'/%3E%3Cuse href='%23b' transform='translate(43 598)scale(1.2)'/%3E%3C/g%3E%3C/svg%3E"); }
+/* 整块面板：边上一圈薄膜光（有背景图时画在窗户上，没有时画在面板自己身上） */
+.ipe-glass-bg::after, html #ipe-panel#ipe-panel.ipe-glass { box-shadow: inset 0 0 14px -2px rgba(255,255,255,.34), inset 16px 14px 34px -20px rgba(255,150,212,.75), inset -16px -14px 34px -20px rgba(110,200,255,.80), inset 18px -14px 34px -24px rgba(150,255,215,.60) !important; border-radius: inherit; }
+html #ipe-panel#ipe-panel.ipe-glass { border-color: rgba(255,190,228,.66) rgba(205,180,255,.60) rgba(150,215,255,.70) rgba(185,250,225,.56) !important; }
+html #ipe-panel#ipe-panel.ipe-glass .ipe-sections { background: var(--bub-float) left -30px top 0 / 60px 640px repeat-y, var(--bub-float) right -30px top 250px / 60px 640px repeat-y !important; }   /* 贴着两边、露半个，不压字 */
+/* 卡片、页签、按钮 */
+html #ipe-panel#ipe-panel.ipe-glass :is(.ipe-tabs, .ipe-section:not(#ipe-section-ledger):not(#ipe-section-bind), .ipe-desk-card, .ipe-fold, .ipe-btn, .ipe-card-lock, .ipe-guide),
+html body.ipe-skin-glass:not(#_) #ipe-drawer#ipe-drawer :is(.ipe-tabs, .ipe-organized-card, .ipe-desk-card, .ipe-fold, .menu_button, input[type="button"], .ipe-guide) { border-width: 1px !important; border-color: var(--bub-edge) !important; box-shadow: var(--bub-in) !important; }
+html #ipe-panel#ipe-panel.ipe-glass :is(.ipe-section:not(#ipe-section-ledger):not(#ipe-section-bind), .ipe-desk-card, .ipe-guide) { border-radius: 26px !important; }
+html #ipe-panel#ipe-panel.ipe-glass .ipe-fold { border-radius: 21px !important; }
+html #ipe-panel#ipe-panel.ipe-glass .ipe-btn:not(.ipe-btn-primary):not([id="ipe-ledger-run"]),
+html body.ipe-skin-glass:not(#_) #ipe-drawer#ipe-drawer .menu_button { background: var(--bub-spot), var(--dg-card) !important; }
+html #ipe-panel#ipe-panel.ipe-glass :is(.ipe-btn-primary, [id="ipe-ledger-run"]) { background: var(--bub-spot), var(--dg-p) !important; }
+html #ipe-panel#ipe-panel.ipe-glass .ipe-btn:active:not(:disabled) { transform: scale(.95) !important; }
+html #ipe-panel#ipe-panel.ipe-glass .ipe-tab.ipe-tab-on,
+html body.ipe-skin-glass:not(#_) #ipe-drawer#ipe-drawer .ipe-tab.ipe-tab-on { background: var(--bub-spot), var(--dg-tab-on) !important; box-shadow: var(--bub-in) !important; }
+/* 圆的：标题栏三颗、小箭头、放大钮 */
+html #ipe-panel#ipe-panel.ipe-glass .ipe-panel-header :is(.ipe-btn, #ipe-diag-open, #ipe-theme-toggle, #ipe-panel-close) { border-width: 1px !important; border-color: var(--bub-edge) !important; background: var(--bub-dot), var(--dg-hbtn) !important; box-shadow: var(--bub-in) !important; }
+:is(html #ipe-panel#ipe-panel.ipe-glass, html body.ipe-skin-glass:not(#_) #ipe-drawer#ipe-drawer) :is(.ipe-zoom-btn, .ipe-guide-close) { border-width: 1px !important; border-color: var(--bub-edge) !important; background: var(--bub-dot), var(--dg-card) !important; box-shadow: var(--bub-in) !important; }
+html #ipe-panel#ipe-panel.ipe-glass .ipe-collapse-icon { box-shadow: inset 0 0 5px rgba(255,255,255,.38); }   /* 这颗会转，反光不能偏在一边 */
+/* 开关：滑块是一颗空心的小泡泡。酒馆给勾选框画的那个黑勾压在泡泡上很脏，这套皮肤里不画 */
+html #ipe-panel#ipe-panel.ipe-glass .ipe-section-body input[type="checkbox"], html body.ipe-skin-glass:not(#_) #ipe-drawer#ipe-drawer input[type="checkbox"] { --bub-x: 10px; background: radial-gradient(circle at calc(var(--bub-x) - 2.6px) 7.6px, #ffffff 0 1.3px, rgba(255,255,255,0) 2.2px), radial-gradient(circle at var(--bub-x) 50%, rgba(255,255,255,.30) 0 4.4px, rgba(255,255,255,.95) 7px, rgba(255,255,255,0) 7.9px), var(--ipe-sw-off) !important; box-shadow: inset 0 1px 1px rgba(255,255,255,.30), inset 0 -4px 6px -4px rgba(140,215,255,.70) !important; }
+html #ipe-panel#ipe-panel.ipe-glass .ipe-section-body input[type="checkbox"]:checked, html body.ipe-skin-glass:not(#_) #ipe-drawer#ipe-drawer input[type="checkbox"]:checked { --bub-x: calc(100% - 10px); background: radial-gradient(circle at calc(var(--bub-x) - 2.6px) 7.6px, #ffffff 0 1.3px, rgba(255,255,255,0) 2.2px), radial-gradient(circle at var(--bub-x) 50%, rgba(255,255,255,.42) 0 4.4px, #ffffff 7px, rgba(255,255,255,0) 7.9px), var(--ipe-sw-on) !important; }
+html #ipe-panel#ipe-panel.ipe-glass .ipe-section-body input[type="checkbox"]::before, html body.ipe-skin-glass:not(#_) #ipe-drawer#ipe-drawer input[type="checkbox"]::before { content: none !important; }
+html #ipe-panel#ipe-panel.ipe-glass .ipe-toggle .ipe-toggle-slider { border-width: 1px !important; box-shadow: inset 0 1px 1px rgba(255,255,255,.30), inset 0 -4px 6px -4px rgba(140,215,255,.70) !important; }
+html #ipe-panel#ipe-panel.ipe-glass .ipe-toggle .ipe-toggle-slider.ipe-toggle-slider.ipe-toggle-slider::before { background: radial-gradient(circle at 32% 28%, #ffffff 0 1.3px, rgba(255,255,255,0) 2.2px), radial-gradient(circle, rgba(255,255,255,.36) 0 4.4px, #ffffff 7px) !important; box-shadow: none !important; }
+/* 放大编辑框、通知卡上的按钮 */
+:is(.ipe-zoom-overlay, .ipe-notice).ipe-skin-glass button:not(.ipe-notice-x) { border-width: 1px !important; border-color: var(--bub-edge) !important; box-shadow: var(--bub-in) !important; }
 
 /* ============================================================
    2.38.1 抽屉按钮不吃酒馆主题的特效
