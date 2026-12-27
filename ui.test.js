@@ -367,6 +367,9 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
         /* 2.58.1 酒馆给每个勾选框的 ::before 画一个勾，会压在开关圆点上：小面板、抽屉十一套皮肤都不画；弹层里的勾选列表靠它看选没选，不能一起去掉 */
         const tick58 = css.split('}').filter(r => /checkbox"\]::before/.test(r)).map(r => r.slice(0, r.indexOf('{')).replace(/\/\*[\s\S]*?\*\//g, '').trim() + ' =>' + r.slice(r.indexOf('{') + 1));
         check(tick58.length === 1 && tick58[0].includes('html #ipe-panel#ipe-panel .ipe-section-body input[type="checkbox"]::before') && tick58[0].includes('html body:not(#_) #ipe-drawer#ipe-drawer input[type="checkbox"]::before') && /=> content: none !important; $/.test(tick58[0]) && !/ipe-skin-|ipe-zoom|gacha/.test(tick58[0]), '开关圆点上没有酒馆那个黑勾：小面板、抽屉每套皮肤都一样，弹层里的勾选列表不受影响');
+        /* 2.58.2 草莓团子 / 奥利奥 / 香芋波波：酒馆把勾选框整体调亮两成，关着时的浅底成了白的，白圆点看不见 */
+        const off58 = ['dango', 'oreo', 'taro'].map(k => { const m = css.match(new RegExp('body\\.ipe-skin-' + k + ' #ipe-drawer \\{ --ipe-sw-off: (#\\w{6}); --ipe-sw-knob: (#\\w{6});')), c = h => G.ipeGlassParse(h).slice(0, 3); return m ? G.ipeGlassContrast(c(m[1]), c(m[2])) : 0; });
+        check(off58.every(x => x >= 1.45) && css.includes('html #ipe-panel#ipe-panel:is(.ipe-dango, .ipe-oreo, .ipe-taro) .ipe-section-body input[type="checkbox"],\nhtml body:is(.ipe-skin-dango, .ipe-skin-oreo, .ipe-skin-taro):not(#_) #ipe-drawer#ipe-drawer input[type="checkbox"] { filter: none !important; }'), '草莓团子、奥利奥、香芋波波：开关关着时看得见圆点（圆点和底的对比 ' + off58.map(x => x.toFixed(2)).join(' / ') + '，不再被酒馆调亮）');
         const css57 = css.slice(css.indexOf('海玻璃 🫧（2.57.0）'), css.indexOf('2.38.1 抽屉按钮不吃酒馆主题的特效'));
         check(css57.length > 3000 && !/backdrop-filter|animation|transition/.test(css57) && (css57.match(/filter:/g) || []).length === 1, '这套皮肤不用 backdrop-filter、不加动画（iPhone 上那是每一帧重算一遍的）');
         w.Image = rawImage; d.createElement = rawCreate; panel.getBoundingClientRect = rawPanelRect;

@@ -2217,9 +2217,9 @@ html #ipe-panel.ipe-jade, html body.ipe-skin-jade #ipe-drawer { --ipe-sw-on: #48
 html #ipe-panel.ipe-beach, html body.ipe-skin-beach #ipe-drawer { --ipe-sw-off: rgba(232,178,198,.55); --ipe-sw-on: rgba(114,177,207,.65); --ipe-sw-knob-on: #0091bd; --ipe-sw-edge-on: rgba(0,145,189,.35); }
 html #ipe-panel.ipe-pearl, html body.ipe-skin-pearl #ipe-drawer { --ipe-sw-off: rgba(201,208,216,.80); --ipe-sw-knob: #fffdfa; --ipe-sw-on: rgba(111,127,146,.70); --ipe-sw-knob-on: #f6f2d8; --ipe-sw-edge-on: rgba(111,127,146,.50); }
 html #ipe-panel.ipe-lemon, html body.ipe-skin-lemon #ipe-drawer { --ipe-sw-off: rgba(175,197,230,.55); --ipe-sw-on: #8fabdc; --ipe-sw-knob-on: #f7ea5e; --ipe-sw-edge-on: rgba(127,157,214,.70); }
-html #ipe-panel.ipe-oreo, html body.ipe-skin-oreo #ipe-drawer { --ipe-sw-off: #e2e2e2; --ipe-sw-knob: #ffffff; --ipe-sw-on: #111111; --ipe-sw-knob-on: #ffffff; --ipe-sw-edge-on: #111111; }
-html #ipe-panel.ipe-dango, html body.ipe-skin-dango #ipe-drawer { --ipe-sw-off: #EADFE4; --ipe-sw-knob: #ffffff; --ipe-sw-on: linear-gradient(90deg,#74D0AE,#A6E3CB); --ipe-sw-knob-on: #ffffff; --ipe-sw-edge-on: #6CCBA8; }
-html #ipe-panel.ipe-taro, html body.ipe-skin-taro #ipe-drawer { --ipe-sw-off: #E8E1EE; --ipe-sw-knob: #ffffff; --ipe-sw-on: linear-gradient(90deg,#D3A470,#EBC89C); --ipe-sw-knob-on: #ffffff; --ipe-sw-edge-on: #C99A6B; }
+html #ipe-panel.ipe-oreo, html body.ipe-skin-oreo #ipe-drawer { --ipe-sw-off: #cbcbcb; --ipe-sw-knob: #ffffff; --ipe-sw-on: #111111; --ipe-sw-knob-on: #ffffff; --ipe-sw-edge-on: #111111; }
+html #ipe-panel.ipe-dango, html body.ipe-skin-dango #ipe-drawer { --ipe-sw-off: #DFCDD6; --ipe-sw-knob: #ffffff; --ipe-sw-on: linear-gradient(90deg,#74D0AE,#A6E3CB); --ipe-sw-knob-on: #ffffff; --ipe-sw-edge-on: #6CCBA8; }
+html #ipe-panel.ipe-taro, html body.ipe-skin-taro #ipe-drawer { --ipe-sw-off: #D6CAE3; --ipe-sw-knob: #ffffff; --ipe-sw-on: linear-gradient(90deg,#D3A470,#EBC89C); --ipe-sw-knob-on: #ffffff; --ipe-sw-edge-on: #C99A6B; }
 
 /* ---- 每套皮肤的一组颜色 ---- */
 /* 🌙 月潮（唯一的深色）：深海蓝的卡，青蓝的边，星星做标记 */
@@ -2615,6 +2615,9 @@ html #ipe-panel#ipe-panel .ipe-section-body input[type="checkbox"]:checked {
 /* 2.58.1 酒馆给每个勾选框的 ::before 画一个勾，压在开关圆点上像沾了脏：小面板、抽屉里都不画（弹层里的勾选列表要靠它看选没选，不动） */
 html #ipe-panel#ipe-panel .ipe-section-body input[type="checkbox"]::before,
 html body:not(#_) #ipe-drawer#ipe-drawer input[type="checkbox"]::before { content: none !important; }
+/* 2.58.2 酒馆还把勾选框整体调亮两成（filter: brightness(1.2)）：这三套关着时的底是很浅的灰，一调亮成了白的，白圆点就看不见了 */
+html #ipe-panel#ipe-panel:is(.ipe-dango, .ipe-oreo, .ipe-taro) .ipe-section-body input[type="checkbox"],
+html body:is(.ipe-skin-dango, .ipe-skin-oreo, .ipe-skin-taro):not(#_) #ipe-drawer#ipe-drawer input[type="checkbox"] { filter: none !important; }
 html #ipe-panel#ipe-panel input:checked { accent-color: var(--dg-b) !important; }
 
 /* ---- 输入框 ---- */
