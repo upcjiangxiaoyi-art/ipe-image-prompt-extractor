@@ -2612,6 +2612,9 @@ html #ipe-panel#ipe-panel .ipe-section-body input[type="checkbox"]:checked {
     border-color: var(--ipe-sw-edge-on) !important;
     background: radial-gradient(circle at calc(100% - 10px) 50%, var(--ipe-sw-knob-on) 0 7.5px, transparent 8.1px), var(--ipe-sw-on) !important;
 }
+/* 2.58.1 酒馆给每个勾选框的 ::before 画一个勾，压在开关圆点上像沾了脏：小面板、抽屉里都不画（弹层里的勾选列表要靠它看选没选，不动） */
+html #ipe-panel#ipe-panel .ipe-section-body input[type="checkbox"]::before,
+html body:not(#_) #ipe-drawer#ipe-drawer input[type="checkbox"]::before { content: none !important; }
 html #ipe-panel#ipe-panel input:checked { accent-color: var(--dg-b) !important; }
 
 /* ---- 输入框 ---- */
@@ -3106,10 +3109,9 @@ html body.ipe-skin-glass:not(#_) #ipe-drawer#ipe-drawer .ipe-tab.ipe-tab-on { ba
 html #ipe-panel#ipe-panel.ipe-glass .ipe-panel-header :is(.ipe-btn, #ipe-diag-open, #ipe-theme-toggle, #ipe-panel-close) { border-width: 1px !important; border-color: var(--bub-edge) !important; background: var(--bub-dot), var(--dg-hbtn) !important; box-shadow: var(--bub-in) !important; }
 :is(html #ipe-panel#ipe-panel.ipe-glass, html body.ipe-skin-glass:not(#_) #ipe-drawer#ipe-drawer) :is(.ipe-zoom-btn, .ipe-guide-close) { border-width: 1px !important; border-color: var(--bub-edge) !important; background: var(--bub-dot), var(--dg-card) !important; box-shadow: var(--bub-in) !important; }
 html #ipe-panel#ipe-panel.ipe-glass .ipe-collapse-icon { box-shadow: inset 0 0 5px rgba(255,255,255,.38); }   /* 这颗会转，反光不能偏在一边 */
-/* 开关：滑块是一颗空心的小泡泡。酒馆给勾选框画的那个黑勾压在泡泡上很脏，这套皮肤里不画 */
+/* 开关：滑块是一颗空心的小泡泡 */
 html #ipe-panel#ipe-panel.ipe-glass .ipe-section-body input[type="checkbox"], html body.ipe-skin-glass:not(#_) #ipe-drawer#ipe-drawer input[type="checkbox"] { --bub-x: 10px; background: radial-gradient(circle at calc(var(--bub-x) - 2.6px) 7.6px, #ffffff 0 1.3px, rgba(255,255,255,0) 2.2px), radial-gradient(circle at var(--bub-x) 50%, rgba(255,255,255,.30) 0 4.4px, rgba(255,255,255,.95) 7px, rgba(255,255,255,0) 7.9px), var(--ipe-sw-off) !important; box-shadow: inset 0 1px 1px rgba(255,255,255,.30), inset 0 -4px 6px -4px rgba(140,215,255,.70) !important; }
 html #ipe-panel#ipe-panel.ipe-glass .ipe-section-body input[type="checkbox"]:checked, html body.ipe-skin-glass:not(#_) #ipe-drawer#ipe-drawer input[type="checkbox"]:checked { --bub-x: calc(100% - 10px); background: radial-gradient(circle at calc(var(--bub-x) - 2.6px) 7.6px, #ffffff 0 1.3px, rgba(255,255,255,0) 2.2px), radial-gradient(circle at var(--bub-x) 50%, rgba(255,255,255,.42) 0 4.4px, #ffffff 7px, rgba(255,255,255,0) 7.9px), var(--ipe-sw-on) !important; }
-html #ipe-panel#ipe-panel.ipe-glass .ipe-section-body input[type="checkbox"]::before, html body.ipe-skin-glass:not(#_) #ipe-drawer#ipe-drawer input[type="checkbox"]::before { content: none !important; }
 html #ipe-panel#ipe-panel.ipe-glass .ipe-toggle .ipe-toggle-slider { border-width: 1px !important; box-shadow: inset 0 1px 1px rgba(255,255,255,.30), inset 0 -4px 6px -4px rgba(140,215,255,.70) !important; }
 html #ipe-panel#ipe-panel.ipe-glass .ipe-toggle .ipe-toggle-slider.ipe-toggle-slider.ipe-toggle-slider::before { background: radial-gradient(circle at 32% 28%, #ffffff 0 1.3px, rgba(255,255,255,0) 2.2px), radial-gradient(circle, rgba(255,255,255,.36) 0 4.4px, #ffffff 7px) !important; box-shadow: none !important; }
 /* 放大编辑框、通知卡上的按钮 */

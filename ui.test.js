@@ -363,7 +363,10 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
         const float58 = decodeURIComponent((css.match(/--bub-float: url\("data:image\/svg\+xml,([^"]+)"\)/) || [])[1] || ''), fd58 = new w.DOMParser().parseFromString(float58, 'image/svg+xml');
         const out58 = [...fd58.querySelectorAll('use')].map(u => u.getAttribute('transform').match(/[\d.]+/g).map(Number)).filter(([x, y, k]) => x - 10.4 * k < 0 || x + 10.4 * k > 60 || y - 10.4 * k < 0 || y + 10.4 * k > 640);
         check(!fd58.querySelector('parsererror') && fd58.querySelectorAll('use').length >= 8 && out58.length === 0, '两边飘的小泡泡：小图是好的，没有哪个被图边切掉一块（' + fd58.querySelectorAll('use').length + ' 个）');
-        check(css.includes(':is(body, .ipe-zoom-overlay, .ipe-notice).ipe-skin-glass {') && /ipe-glass \.ipe-section-body input\[type="checkbox"\]::before[^{]*\{ content: none !important; \}/.test(css), '弹层、通知卡也拿得到泡泡的颜色；开关的泡泡滑块上不画酒馆那个黑勾');
+        check(css.includes(':is(body, .ipe-zoom-overlay, .ipe-notice).ipe-skin-glass {'), '弹层、通知卡也拿得到泡泡的颜色');
+        /* 2.58.1 酒馆给每个勾选框的 ::before 画一个勾，会压在开关圆点上：小面板、抽屉十一套皮肤都不画；弹层里的勾选列表靠它看选没选，不能一起去掉 */
+        const tick58 = css.split('}').filter(r => /checkbox"\]::before/.test(r)).map(r => r.slice(0, r.indexOf('{')).replace(/\/\*[\s\S]*?\*\//g, '').trim() + ' =>' + r.slice(r.indexOf('{') + 1));
+        check(tick58.length === 1 && tick58[0].includes('html #ipe-panel#ipe-panel .ipe-section-body input[type="checkbox"]::before') && tick58[0].includes('html body:not(#_) #ipe-drawer#ipe-drawer input[type="checkbox"]::before') && /=> content: none !important; $/.test(tick58[0]) && !/ipe-skin-|ipe-zoom|gacha/.test(tick58[0]), '开关圆点上没有酒馆那个黑勾：小面板、抽屉每套皮肤都一样，弹层里的勾选列表不受影响');
         const css57 = css.slice(css.indexOf('海玻璃 🫧（2.57.0）'), css.indexOf('2.38.1 抽屉按钮不吃酒馆主题的特效'));
         check(css57.length > 3000 && !/backdrop-filter|animation|transition/.test(css57) && (css57.match(/filter:/g) || []).length === 1, '这套皮肤不用 backdrop-filter、不加动画（iPhone 上那是每一帧重算一遍的）');
         w.Image = rawImage; d.createElement = rawCreate; panel.getBoundingClientRect = rawPanelRect;
