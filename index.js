@@ -4,7 +4,7 @@
  */
 
 const EXT_NAME = "image-prompt-extractor";
-var IPE_VERSION = "2.58.2";
+var IPE_VERSION = "2.59.0";
 /* 内置生图包裹（2.14.0）：默认模板、新建模板的初值、挂账剥标签的兜底，都认这一个。
    之前是 image###…###；老聊天里已经注入过的 image### 楼仍按 IPE_LEGACY_IMAGE_TEMPLATE 剥，不留脏正文。 */
 var IPE_DEFAULT_IMAGE_TEMPLATE = "<draw>{Description}</draw>";
@@ -311,10 +311,24 @@ function ipeCapsuleShadow() {
     if (t === "glass") return "drop-shadow(0 0 1.5px rgba(160,190,255,.40))";     // 海玻璃：泡泡外面一圈很淡的光，不用黑影（会从泡泡里透出来，显脏）
     return t === "dango" ? "drop-shadow(0 2px 5px rgba(240,120,155,.40))" : "drop-shadow(0 3px 7px rgba(0,0,0,.30))";
 }
+/* 浮标里十一套图案都在，只有一套看得见。藏着的那些也会一直跟着算动画（闲着也费电），所以只给正在用的这套留着 <animate>，
+   别的先摘下来放在 cap.__ipeAnims 里，换到它再装回去。关了「浮标动效」时一个都没有，这里就什么也不做 */
+function ipeCapsuleMotion(cap) {
+    var t = ipeThemeCurrent();
+    var own = ["dango", "oreo", "taro", "glass"].indexOf(t) >= 0;   // 这四套不用那圈涟漪
+    if (!cap.__ipeAnims) cap.__ipeAnims = Array.prototype.map.call(cap.querySelectorAll("animate"), function(a) { return { a: a, p: a.parentNode }; });
+    cap.__ipeAnims.forEach(function(x) {
+        var g = x.p.closest('g[class*="ipe-cap-"]');
+        var on = g ? g.classList.contains("ipe-cap-" + t) : !own;
+        if (on && !x.a.parentNode) x.p.appendChild(x.a);
+        else if (!on && x.a.parentNode) x.a.parentNode.removeChild(x.a);
+    });
+}
 function ipeApplyTheme() {
     try {
         try {
             var cap = ipeRootDocument().getElementById("ipe-chat-quick-entry");
+            if (cap) ipeCapsuleMotion(cap);
             if (cap && cfg().quickEntryMotion !== false) cap.style.setProperty("filter", ipeCapsuleShadow(), "important");
         } catch(eC) {}
         var p = ipeRootDocument().getElementById("ipe-panel");
@@ -10451,7 +10465,7 @@ function createChatQuickButton() {
     btn.id = "ipe-chat-quick-entry";
     btn.type = "button";
     /* 月灰入米霜 · SVG 胶囊皮肤（按钮外壳透明，视觉全由 SVG 承担） */
-    btn.innerHTML = '<svg viewBox="0 0 120 44" xmlns="http://www.w3.org/2000/svg" aria-label="IPE" style="height:100%;width:auto;display:block;pointer-events:none"><defs><linearGradient id="pkIPE-bg" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#B0B1CF"/><stop offset="100%" stop-color="#F1E2D2"/></linearGradient></defs><rect x="1" y="1" width="118" height="42" rx="21" fill="url(#pkIPE-bg)"/><circle cx="24" cy="22" r="7" fill="none" stroke="#FBF3E8" stroke-width="1.2" opacity="0.7"><animate attributeName="r" values="6;16" dur="3.4s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.7;0" dur="3.4s" repeatCount="indefinite"/></circle><g transform="translate(9.5 10.5) scale(0.48)"><path d="M25 24 a1.5 1.5 0 0 1 -3 0 a3.5 3.5 0 0 1 7 0 a6 6 0 0 1 -12 0 a9 9 0 0 1 18 0" fill="none" stroke="#FDF7EE" stroke-width="3.2" stroke-linecap="round"/></g><text x="47" y="28.5" font-size="16.5" font-weight="700" fill="#797EAC" letter-spacing="2.5" font-family="-apple-system,sans-serif">IPE</text>'
+    btn.innerHTML = '<svg viewBox="0 0 120 44" xmlns="http://www.w3.org/2000/svg" aria-label="IPE" style="height:100%;width:auto;display:block;pointer-events:none"><defs><linearGradient id="pkIPE-bg" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#B0B1CF"/><stop offset="100%" stop-color="#F1E2D2"/></linearGradient></defs><rect x="1" y="1" width="118" height="42" rx="21" fill="url(#pkIPE-bg)"/><circle cx="24" cy="22" r="15" fill="none" stroke="#FBF3E8" stroke-width="1.6" opacity="0.45"><animate attributeName="r" values="12;20" dur="3.4s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.9;0" dur="3.4s" repeatCount="indefinite"/></circle><text x="47" y="28.5" font-size="16.5" font-weight="700" fill="#797EAC" letter-spacing="2.5" font-family="-apple-system,sans-serif">IPE</text>'
         /* 2.35.0 草莓团子皮肤的浮标：一串三色团子。平时藏着（别的皮肤照旧是海螺 + 涟漪），style.css 里 ipe-skin-dango 才把它换出来 */
         + '<g class="ipe-cap-dango" style="display:none"><line x1="6" y1="22" x2="55" y2="22" stroke="#E2B98F" stroke-width="2.2" stroke-linecap="round"/>'
         + '<circle cx="16" cy="22" r="6.8" fill="#FFB3C6"><animate attributeName="cy" values="22;19.5;22;22" keyTimes="0;.18;.36;1" dur="3.6s" begin="0s" repeatCount="indefinite"/></circle>'
@@ -10469,6 +10483,21 @@ function createChatQuickButton() {
         + '<circle cx="24.5" cy="34.4" r="2.6" fill="#4E3D58"><animate attributeName="cy" values="34.4;32;34.4;34.4" keyTimes="0;.18;.36;1" dur="3.6s" begin="0.3s" repeatCount="indefinite"/></circle>'
         + '<circle cx="29" cy="32.6" r="2.6" fill="#4E3D58"><animate attributeName="cy" values="32.6;30.2;32.6;32.6" keyTimes="0;.18;.36;1" dur="3.6s" begin="0.6s" repeatCount="indefinite"/></circle>'
         + '</g>'
+        /* 2.59.0 七套基础款各有各的浮标：左边一个跟面板花纹配套的小图案，涟漪还是原来那圈，放大了，从图案外面荡开（七套共用）。平时都藏着，style.css 按皮肤换出来；关了「浮标动效」只是不动，图案都在 */
+        /* 🌙 弯月和星星 */
+        + '<g class="ipe-cap-art ipe-cap-night" style="display:none"><path d="M3-9A9.5 9.5 0 1 0 9 4A7.6 7.6 0 1 1 3-9Z" transform="translate(24 22) rotate(-18) scale(1.32)" fill="#f3e3b0"/><path d="M0-10Q1-1 10 0Q1 1 0 10Q-1 1-10 0Q-1-1 0-10Z" transform="translate(35.5 14.5) scale(0.5)" fill="#fff6d6"><animate attributeName="opacity" values="1;.25;1" dur="3.2s" begin="0s" repeatCount="indefinite"/></path><path d="M0-10Q1-1 10 0Q1 1 0 10Q-1 1-10 0Q-1-1 0-10Z" transform="translate(99 16) scale(0.55)" fill="#f3e3b0"><animate attributeName="opacity" values=".35;1;.35" dur="4s" begin=".6s" repeatCount="indefinite"/></path><path d="M0-10Q1-1 10 0Q1 1 0 10Q-1 1-10 0Q-1-1 0-10Z" transform="translate(107.5 29) scale(0.34)" fill="#cfe6f2"/><path d="M0-10Q1-1 10 0Q1 1 0 10Q-1 1-10 0Q-1-1 0-10Z" transform="translate(91.5 31) scale(0.24)" fill="#cfe6f2"/></g>'
+        /* ☀️ 云后面的太阳 */
+        + '<g class="ipe-cap-art ipe-cap-mist" style="display:none"><g stroke="#e9ac3e" stroke-width="2" stroke-linecap="round"><line x1="28" y1="6" x2="28" y2="3.4"/><line x1="35.8" y1="9.2" x2="37.6" y2="7.4"/><line x1="39" y1="17" x2="41.6" y2="17"/><line x1="35.8" y1="24.8" x2="37.6" y2="26.6"/><line x1="20.2" y1="9.2" x2="18.4" y2="7.4"/><line x1="17" y1="17" x2="14.4" y2="17"/><circle cx="28" cy="17" r="7.6" fill="#ffd977" stroke-width="1.6"/></g><g stroke="#8dbfe0" stroke-width="1.7"><path d="M-16 7a6.1 6.1 0 0 1 1-12a9 9 0 0 1 17-2a7 7 0 0 1 9 7a4.5 4.5 0 0 1-2 7z" transform="translate(25 28.4) scale(0.86)" fill="#fff"/></g><path d="M-16 7a6.1 6.1 0 0 1 1-12a9 9 0 0 1 17-2a7 7 0 0 1 9 7a4.5 4.5 0 0 1-2 7z" transform="translate(103 17) scale(0.5)" fill="#fff"/><path d="M-16 7a6.1 6.1 0 0 1 1-12a9 9 0 0 1 17-2a7 7 0 0 1 9 7a4.5 4.5 0 0 1-2 7z" transform="translate(97 30) scale(0.36)" fill="#fff" opacity=".85"/></g>'
+        /* 🌅 一朵杏花，右边飘着花瓣 */
+        + '<g class="ipe-cap-art ipe-cap-apricot" style="display:none"><g fill="#fffaf5" stroke="#dd8a69" stroke-width="1.3"><ellipse cx="24" cy="15.4" rx="5.1" ry="6.4"/><ellipse cx="24" cy="15.4" rx="5.1" ry="6.4" transform="rotate(72 24 22.6)"/><ellipse cx="24" cy="15.4" rx="5.1" ry="6.4" transform="rotate(144 24 22.6)"/><ellipse cx="24" cy="15.4" rx="5.1" ry="6.4" transform="rotate(216 24 22.6)"/><ellipse cx="24" cy="15.4" rx="5.1" ry="6.4" transform="rotate(288 24 22.6)"/></g><circle cx="24" cy="22.6" r="3.1" fill="#dd8a69"/><g fill="#f3a98a"><ellipse cx="104" cy="11.8" rx="2.2" ry="2.9"/><ellipse cx="104" cy="11.8" rx="2.2" ry="2.9" transform="rotate(72 104 15)"/><ellipse cx="104" cy="11.8" rx="2.2" ry="2.9" transform="rotate(144 104 15)"/><ellipse cx="104" cy="11.8" rx="2.2" ry="2.9" transform="rotate(216 104 15)"/><ellipse cx="104" cy="11.8" rx="2.2" ry="2.9" transform="rotate(288 104 15)"/></g><circle cx="104" cy="15" r="1.4" fill="#fffaf5"/><ellipse cx="95" cy="30" rx="3.6" ry="2" fill="#f3a98a" transform="rotate(-24 95 30)"><animate attributeName="cy" values="28;32;28" dur="4s" begin="0s" repeatCount="indefinite"/></ellipse><ellipse cx="108" cy="31" rx="2.6" ry="1.5" fill="#f3a98a" transform="rotate(20 108 31)"/></g>'
+        /* 🌊 一朵浪 */
+        + '<g class="ipe-cap-art ipe-cap-jade" style="display:none"><path d="M7 35.5C14.5 35 18 28.5 20.5 22.5C24 12 36.5 8.5 40.5 17C43 23.5 38 28.5 33 26.5C29.5 25 30 20.5 33.5 20.5C27.5 18.5 24.5 23 26 28C27.5 32.5 33 35 41 35.5Z" fill="#fff"/><g stroke="#4f9a8d" stroke-width="1.7" stroke-linecap="round"><path d="M14.5 32.5C19.5 29 21.5 24.5 23.5 20.5C25.5 16.5 29 14.5 32.5 14.5" fill="none"/></g><circle cx="17" cy="12.5" r="1.9" fill="#fff"><animate attributeName="cy" values="12.5;9.5;12.5" dur="3.4s" begin="0s" repeatCount="indefinite"/></circle><circle cx="12.5" cy="18" r="1.3" fill="#fff"/><g fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><path d="M90 17.5q3.5-4.5 7 0t7 0t7 0"/><path d="M87 27.5q3.5-4.5 7 0t7 0t7 0"/></g></g>'
+        /* 🏝️ 海星，右边一颗心和泡泡 */
+        + '<g class="ipe-cap-art ipe-cap-beach" style="display:none"><g stroke="#fff" stroke-width="7" stroke-linejoin="round"><path d="M0 -9L2.5 -3.4L8.6 -2.8L4 1.3L5.3 7.3L0 4.2L-5.3 7.3L-4 1.3L-8.6 -2.8L-2.5 -3.4Z" transform="translate(24 22.6) rotate(-12) scale(1.06)" fill="#ff9dc0"/></g><g stroke="#ff9dc0" stroke-width="4" stroke-linejoin="round"><path d="M0 -9L2.5 -3.4L8.6 -2.8L4 1.3L5.3 7.3L0 4.2L-5.3 7.3L-4 1.3L-8.6 -2.8L-2.5 -3.4Z" transform="translate(24 22.6) rotate(-12) scale(1.06)" fill="#ff9dc0"/></g><g fill="#fff"><circle cx="24" cy="22.6" r="1.5"/><circle cx="22.8" cy="16.7" r="1.2"/><circle cx="29.2" cy="19.6" r="1.2"/><circle cx="28.5" cy="26.6" r="1.2"/><circle cx="21.6" cy="28.1" r="1.2"/><circle cx="18" cy="22" r="1.2"/></g><path d="M0 5C-7.5-1-4-7.5 0-3C4-7.5 7.5-1 0 5Z" transform="translate(102 16) rotate(8) scale(1.05)" fill="#fff"/><circle cx="95" cy="30" r="2.2" fill="#fff"><animate attributeName="cy" values="31;27.5;31" dur="3.6s" begin="0s" repeatCount="indefinite"/></circle><circle cx="107" cy="30" r="1.5" fill="#fff"/></g>'
+        /* 🐚 还是那枚海螺，外面围一圈珍珠 */
+        + '<g class="ipe-cap-art ipe-cap-pearl" style="display:none"><g stroke="#8b98a8" stroke-width=".9"><circle cx="24" cy="9.4" r="3.6" fill="#fffdf6"/></g><g stroke="#8b98a8" stroke-width=".9"><circle cx="31.4" cy="11.8" r="3.1" fill="#fffdf6"/></g><g stroke="#8b98a8" stroke-width=".9"><circle cx="36" cy="18.1" r="3.1" fill="#fffdf6"/></g><g stroke="#8b98a8" stroke-width=".9"><circle cx="36" cy="25.9" r="3.1" fill="#fffdf6"/></g><g stroke="#8b98a8" stroke-width=".9"><circle cx="31.4" cy="32.2" r="3.1" fill="#fffdf6"/></g><g stroke="#8b98a8" stroke-width=".9"><circle cx="24" cy="34.6" r="3.6" fill="#fffdf6"/></g><g stroke="#8b98a8" stroke-width=".9"><circle cx="16.6" cy="32.2" r="3.1" fill="#fffdf6"/></g><g stroke="#8b98a8" stroke-width=".9"><circle cx="12" cy="25.9" r="3.1" fill="#fffdf6"/></g><g stroke="#8b98a8" stroke-width=".9"><circle cx="12" cy="18.1" r="3.1" fill="#fffdf6"/></g><g stroke="#8b98a8" stroke-width=".9"><circle cx="16.6" cy="11.8" r="3.1" fill="#fffdf6"/></g><g stroke="#fff" stroke-width="4" stroke-linecap="round"><path d="M25 24a1.5 1.5 0 0 1-3 0a3.5 3.5 0 0 1 7 0a6 6 0 0 1-12 0a9 9 0 0 1 18 0" transform="translate(12.8 11.3) scale(.44)" fill="none"/></g><g stroke="#8b98a8" stroke-width=".9" fill="#fffdf6"><circle cx="93.5" cy="19" r="2.6"/><circle cx="100" cy="23.5" r="3.2"/><circle cx="107" cy="20" r="2.6"/></g></g>'
+        /* 🍋 一片柠檬 */
+        + '<g class="ipe-cap-art ipe-cap-lemon" style="display:none"><circle cx="24" cy="22" r="13.4" fill="#f0c419"/><circle cx="24" cy="22" r="11.2" fill="#fffdec"/><g fill="#fbdf3c"><path d="M0-1.4L-3.2-8.6Q0-10.8 3.2-8.6Z" transform="translate(24 22)"/><path d="M0-1.4L-3.2-8.6Q0-10.8 3.2-8.6Z" transform="translate(24 22) rotate(45)"/><path d="M0-1.4L-3.2-8.6Q0-10.8 3.2-8.6Z" transform="translate(24 22) rotate(90)"/><path d="M0-1.4L-3.2-8.6Q0-10.8 3.2-8.6Z" transform="translate(24 22) rotate(135)"/><path d="M0-1.4L-3.2-8.6Q0-10.8 3.2-8.6Z" transform="translate(24 22) rotate(180)"/><path d="M0-1.4L-3.2-8.6Q0-10.8 3.2-8.6Z" transform="translate(24 22) rotate(225)"/><path d="M0-1.4L-3.2-8.6Q0-10.8 3.2-8.6Z" transform="translate(24 22) rotate(270)"/><path d="M0-1.4L-3.2-8.6Q0-10.8 3.2-8.6Z" transform="translate(24 22) rotate(315)"/></g><path d="M33 11.5C35 5.5 40.5 3.5 45.5 5.5C44.5 10.5 39 13.5 33 11.5Z" fill="#7dc083"/><g fill="#fff"><ellipse cx="103" cy="13.4" rx="2.1" ry="3.2"/><ellipse cx="103" cy="13.4" rx="2.1" ry="3.2" transform="rotate(72 103 17)"/><ellipse cx="103" cy="13.4" rx="2.1" ry="3.2" transform="rotate(144 103 17)"/><ellipse cx="103" cy="13.4" rx="2.1" ry="3.2" transform="rotate(216 103 17)"/><ellipse cx="103" cy="13.4" rx="2.1" ry="3.2" transform="rotate(288 103 17)"/></g><circle cx="103" cy="17" r="1.7" fill="#f0c419"/><ellipse cx="94.5" cy="30" rx="3.6" ry="1.8" fill="#7dc083" transform="rotate(-22 94.5 30)"/></g>'
         /* 2.58.0 海玻璃皮肤的浮标：一颗拉长的肥皂泡——中间是空的，只有边上一圈会变色的薄膜、两道反光，右边三个小泡泡轻轻浮（关了「浮标动效」就不动）。颜色在 style.css，平时藏着 */
         + '<g class="ipe-cap-glass" style="display:none" fill="none"><defs><linearGradient id="pkIPE-film" x1="0" y1="0" x2="1" y2="1"><stop offset="0"/><stop offset=".28"/><stop offset=".52"/><stop offset=".76"/><stop offset="1"/></linearGradient></defs>'
         + '<rect x="7" y="7" width="106" height="30" rx="15" stroke-width="10" opacity=".15"/><rect x="4" y="4" width="112" height="36" rx="18" stroke-width="5" opacity=".38"/><rect x="1.5" y="1.5" width="117" height="41" rx="20.5" stroke-width="2.4"/>'
@@ -10513,11 +10542,12 @@ function createChatQuickButton() {
     btn.style.boxShadow = "none"; /* 不带 important：给脉冲动画让路 */
     /* 2.19.5 曾把滤镜和波纹动画拿掉，2.19.6 按作者要求原样恢复：作者用了很久没出过事，实测比推理硬。
        2.19.16 做成开关（默认开）：有人觉得手机发烫是浮标动的缘故，关掉对照一下就知道。
-       关 = 去掉两条 <animate>（波纹圈停在静止的一圈）和 drop-shadow 滤镜；忙碌脉冲与小灯不受影响。 */
+       关 = 去掉所有 <animate>（波纹圈停在静止的一圈）和 drop-shadow 滤镜；忙碌脉冲与小灯不受影响。 */
     if (cfg().quickEntryMotion === false) {
         try { btn.querySelectorAll("animate").forEach(function(a){ a.remove(); }); } catch(eA) {}
         imp("filter", "none");
     } else {
+        ipeCapsuleMotion(btn);
         imp("filter", ipeCapsuleShadow());
     }
     imp("z-index", "2147483647");

@@ -376,6 +376,35 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
         tt.click();
         check(!settings.glassTheme && !panel.classList.contains('ipe-glass') && !d.body.classList.contains('ipe-skin-glass') && !panel.querySelector('.ipe-glass-bg') && !/--ipe-g-/.test(root.getAttribute('style') || '') && !G.ipeGlass.mo && !G.ipeGlass.onResize, '换走海玻璃：窗户拆掉、html 上的颜色抹掉、不再盯着酒馆');
         bg57.remove(); ['BodyColor', 'BlurTintColor', 'QuoteColor'].forEach(k => root.style.removeProperty('--SmartTheme' + k));
+        // 2.59.0 七套基础款各有各的花纹：小图是好的、七套不重样；只管这七套，别的四套不碰；浮标每套只露出自己的图案，藏着的不动
+        const sec59 = css.slice(css.indexOf('七套基础款各有各的花纹（2.59.0）'), css.indexOf('海玻璃 🫧（2.57.0）')), base59 = ['night', 'mist', 'apricot', 'jade', 'beach', 'pearl', 'lemon'], rest59 = ['dango', 'oreo', 'taro', 'glass'];
+        const arts59 = base59.map(k => ({ k, r: (sec59.split('\n').find(l => l.includes((k === 'night' ? 'html #ipe-panel, html #ipe-drawer' : 'html #ipe-panel.ipe-' + k + ', html body.ipe-skin-' + k + ' #ipe-drawer') + ' { --pt-head: ')) || '') }));
+        const svgs59 = arts59.map(x => [...x.r.matchAll(/url\("data:image\/svg\+xml,([^"]+)"\)/g)].map(m => new w.DOMParser().parseFromString(decodeURIComponent(m[1]), 'image/svg+xml')));
+        const broken59 = svgs59.flatMap((l, i) => l.flatMap(x => x.querySelector('parsererror') || !x.documentElement.getAttribute('viewBox') ? [base59[i] + ' 图坏了'] : [...x.querySelectorAll('use')].map(u => u.getAttribute('href')).filter(h => !x.querySelector(h)).map(h => base59[i] + ' 缺 ' + h)));
+        check(svgs59.every((l, i) => l.length === (base59[i] === 'night' ? 3 : 2)) && broken59.length === 0, '七套花纹的小图都是好的，用到的图形都画了' + broken59.join('；'));
+        check(new Set(arts59.map(x => x.r.replace(/^.*?--pt-head/, ''))).size === 7 && arts59.every(x => ['--pt-head: ', '--pt-bg: ', '--pt-card: ', '--pt-foot: '].every(v => x.r.includes(v))), '七套不重样，每套都有标题栏小景、底纹、卡片标题条和页脚的垫色');
+        check(sec59.length > 3000 && !/(^|[\s;{])(filter|backdrop-filter|-webkit-backdrop-filter|animation|will-change|transition)\s*:/m.test(sec59), '花纹是静止的：不用滤镜 / 模糊 / 动画（iPhone 上滚动不变卡）');
+        const rules59 = sec59.slice(sec59.indexOf('*/') + 2).replace(/\/\*[\s\S]*?\*\//g, '').split('}').map(r => r.slice(0, r.lastIndexOf('{'))).filter(x => x.trim()).flatMap(x => x.split(/,\s*(?=html )/)).map(x => x.trim().replace(/::before$/, '')).filter(x => x.startsWith('html'));
+        const pick59 = css.split('}').filter(r => /\{ display: inline !important; $/.test(r) && r.includes('g.ipe-cap-')).flatMap(r => r.slice(0, r.lastIndexOf('{')).replace(/\/\*[\s\S]*?\*\//g, '').split(/,\s*(?=html )/)).map(x => x.trim());
+        const cap59 = d.querySelector('#ipe-chat-quick-entry'), arts = [...cap59.querySelectorAll('svg > g[class*="ipe-cap-"]')], bad59 = [], mv59 = {};
+        const paint59 = () => rules59.filter(r => /ipe-footer|ipe-panel-header|inline-drawer-toggle|inline-drawer-content$|#ipe-panel#ipe-panel:not\([^)]*\)$/.test(r)).filter(r => d.querySelector(r)).length;
+        for (let i = 0; i < 11; i++) {
+            const t = w.eval('ipeThemeCurrent()'), shown = arts.filter(g => pick59.some(r => g.matches(r))).map(g => g.getAttribute('class').split(' ').pop());
+            if (shown.join() !== 'ipe-cap-' + t) bad59.push(t + ' 露出来的是 ' + (shown.join('、') || '空的'));
+            if ((paint59() > 0) !== base59.includes(t)) bad59.push(t + (paint59() ? ' 被铺了花纹' : ' 没铺上花纹'));
+            const live = [...cap59.querySelectorAll('animate')].map(a => a.closest('g[class*="ipe-cap-"]')).filter(Boolean), ring = cap59.querySelectorAll('svg > circle > animate').length;
+            mv59[t] = live.length + ring;
+            if (live.some(g => !g.classList.contains('ipe-cap-' + t)) || ring !== (rest59.includes(t) ? 0 : 2)) bad59.push(t + ' 藏着的图案还在动');
+            tt.click();
+        }
+        check(w.eval('ipeThemeCurrent()') === 'night' && arts.length === 11 && bad59.length === 0, '十一套轮一圈：浮标每套只露自己的图案，花纹只铺在七套基础款上' + bad59.join('；'));
+        check(Object.keys(mv59).every(k => k === 'oreo' ? mv59[k] === 0 : mv59[k] >= 2 && mv59[k] <= 4) && mv59.taro === 3 && mv59.dango === 3 && mv59.glass === 3 && cap59.querySelectorAll('animate').length === mv59.night, '浮标里只有正在用的那套在动，换走再换回来还会动（奥利奥本来就不动）：' + JSON.stringify(mv59));
+        settings.quickEntryMotion = false; w.eval('ipeRebuildQuickButton()'); tt.click();
+        const still59 = d.querySelectorAll('#ipe-chat-quick-entry animate').length; for (let i = 0; i < 10; i++) tt.click();
+        settings.quickEntryMotion = true; w.eval('ipeRebuildQuickButton()');
+        check(still59 === 0 && d.querySelectorAll('#ipe-chat-quick-entry animate').length === mv59.night, '关了「浮标动效」再换皮肤：还是一个都不动；打开就回来');
+        const bare59 = ['#ipe-panel #ipe-ledger-chatkey', '#ipe-panel .ipe-desk-settings > h3', '#ipe-drawer #iped-ledger-chatkey', '#ipe-drawer .ipe-desk-settings > h3', '#ipe-drawer .inline-drawer-content > div:last-child:not([data-ipe-tab])', '#ipe-panel #ipe-section-ledger > .ipe-section-header', '#ipe-panel #ipe-section-bind > .ipe-section-header'].map(x => d.querySelector(x)), plate59 = sec59.split('\n').filter(l => l.includes('border-radius') && !l.includes('::before')).join('\n');
+        check(bare59.every(e => e && e.textContent.trim() && rules59.some(r => e.matches(r))) && ['#ipe-ledger-chatkey, .ipe-desk-settings > h3', '#iped-ledger-chatkey, .ipe-desk-settings > h3', ':is(#ipe-section-ledger, #ipe-section-bind) > .ipe-section-header'].every(x => plate59.includes(x) || sec59.includes(x)), '直接写在底上的几处字（当前聊天、规则与连接、署名、挂账 / 预设的大标题）都垫了底，花纹不从字中间穿过去');
         check(settings.mistTheme === false && settings.taroTheme === false && settings.oreoTheme === false && settings.dangoTheme === false && settings.lemonTheme === false && settings.pearlTheme === false && !panel.classList.contains('ipe-oreo') && !panel.classList.contains('ipe-dango') && !panel.classList.contains('ipe-lemon') && !panel.classList.contains('ipe-mist'), '海玻璃再点一下回到月潮');
         check(!d.body.classList.contains('ipe-skin-mist') && !d.body.classList.contains('ipe-skin-lemon') && !d.body.classList.contains('ipe-skin-dango') && !d.body.classList.contains('ipe-skin-oreo') && !d.body.classList.contains('ipe-skin-taro') && !panel.classList.contains('ipe-taro'), '月潮：body 上没有任何 ipe-skin-* 类');
         check(String(capD.style.getPropertyValue('filter')).indexOf('rgba(0,0,0') >= 0, '回到月潮：浮标投影换回原来的');
@@ -629,7 +658,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
         check(g44.style.display === 'none' && p44.style.display === 'none' && w.eval('cfg().guideState') === 'done', '点 ×：两张一起关掉');
         check(css.includes('html:not(#_) body #ipe-panel#ipe-panel .ipe-guide-step { padding-right: var(--ipe-thumb); }') && css.includes(':is(html #ipe-panel#ipe-panel, html body:not(#_) #ipe-drawer#ipe-drawer) .ipe-guide {'), '引导卡的样式小面板、抽屉共用一份；小面板里按钮不伸进拇指滑动道');
         // 2.45.0 样式表清掉了从没生效的旧规则（一直被后面的做工层盖住的那些）：清掉的不能回来，活着的各层都还在
-        check(css.length < 190000, '样式表瘦下来了（原来 18.9 万字，2.45.0 清掉约 2.8 万；之后每加一套皮肤多三四千字，2.58.0 的泡泡多四千字）：现在 ' + css.length + ' 字');
+        check(css.replace(/url\("data:image\/svg[^"]*"\)/g, '').length < 195000 && css.length < 222000, '样式表瘦下来了（原来 18.9 万字，2.45.0 清掉约 2.8 万；之后每加一套皮肤多三四千字；2.59.0 的花纹规则多五千字，内嵌的小图单算，约 2.4 万字）：现在 ' + css.length + ' 字');
         check(['html #ipe-panel.ipe-beach .ipe-btn {', '#ipe-panel .ipe-toggle-slider::before {', '#ipe-drawer#ipe-drawer [data-ipe-tone="ok"]', 'html body.ipe-skin-dango:not(#_) #ipe-drawer input[type="checkbox"]:checked {', 'html #ipe-panel#ipe-panel .ipe-undo-row .ipe-btn.ipe-undo-item'].every(x => !css.includes(x)), '被做工层盖住、从没生效过的旧规则清掉了（各皮肤旧的按钮 / 开关 / 抽屉开关那些）');
         check(['2.37.0 八套皮肤共用一套「贴纸」做工', '2.43.0 抽屉（酒馆「扩展」页里那一份）也用上同一套做工', 'html #ipe-panel#ipe-panel .ipe-btn {', '@media (max-width: 480px)', '@media (prefers-reduced-motion: reduce)', '@keyframes ipe-card-flash', '.ipe-notice[class*="ipe-skin-"].ipe-notice-error'].every(x => css.includes(x)) && (css.match(/@keyframes /g) || []).length === 19 && (css.match(/@media /g) || []).length === 10, '活着的都在：两层做工、媒体查询 10 处、动画 19 个（2.49.0 香芋波波的浮标加了两个）、名字是运行时拼出来的通知卡规则');
         // 2.46.0 公共块跟画风解绑：抽屉里也是同一套（挂哪份单独选、「挂这一份」按钮、没有批量挂接）
